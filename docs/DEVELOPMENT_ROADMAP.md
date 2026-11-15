@@ -182,14 +182,17 @@
   and recovery, and deployment-level resource controls remain prerequisites
   for multi-user or production use.
 
-## 1.6 Database foundation (Step C1 implemented)
+## 1.6 Database foundation (Steps C1-C2 implemented)
 
 - Added the private `app` schema and `app.user_profiles`, linked to
   `auth.users(id)`, through Alembic. Supabase Auth owns identity and
   credentials; the profile table contains application-specific data only.
+- Added `app.app_sessions` for opaque-session metadata and fields intended for
+  encrypted refresh-token storage. The table is not yet used by the API.
 - Alembic is the sole application-schema migration authority.
-- Not implemented: session authentication, document ownership, RLS, or
-  production runtime/migration role separation.
+- Not implemented: authentication endpoints/session handling, the session
+  resolver, refresh-token encryption/key management, document ownership, RLS,
+  or production runtime/migration role separation.
 
 ## 2. Reader and speech
 

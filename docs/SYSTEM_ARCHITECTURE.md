@@ -15,7 +15,9 @@ FastAPI ── health and documents routes
 Supabase Auth ── identity and credentials
         │
         └── local Supabase PostgreSQL
-              └── Alembic-managed private app schema ── user_profiles
+              └── Alembic-managed private app schema
+                    ├── user_profiles
+                    └── app_sessions
 ```
 
 The browser UI is a single-page application. FastAPI owns server-side
@@ -23,14 +25,16 @@ processing and exposes a configurable API prefix (`/api` by default). The Vite
 development proxy forwards `/api` requests to the local backend. The reader
 requests a bounded PNG preview only for the currently displayed page.
 
-### Database profile foundation (Phase 1.6 Step C1)
+### Database profile and session schema (Phase 1.6 Steps C1-C2)
 
-Supabase Auth owns user identity and credentials. Alembic manages the
-application-owned schema; the initial `app.user_profiles` table stores only
-application profile data and references `auth.users(id)`. The schema is not
-exposed through the Supabase Data API. Current health and document routes do
-not read or write profiles. App sessions, cookie authentication, document
-ownership, and RLS have not been implemented.
+Supabase Auth owns user identity and credentials. Alembic manages the private
+application schema; `app.user_profiles` stores application profile data and
+references `auth.users(id)`. `app.app_sessions` defines storage for opaque
+browser-session metadata and encrypted refresh-token fields. The schema is not
+exposed through the Supabase Data API. Current routes do not use either table:
+authentication endpoints and session handling are not implemented. The
+session resolver, refresh-token encryption and key management, document
+ownership, and RLS remain future work.
 
 ## PDF ingestion flow
 
@@ -189,8 +193,8 @@ reading order for every PDF.
 Original PDFs and extracted JSON records are stored under
 `backend/data/documents` by default (`DOCUMENT_STORAGE_DIR` can override this);
 generated UUIDs, not filenames, determine storage paths. The private `app`
-schema currently holds the profile table and timestamp trigger; document
-records remain filesystem-based.
+schema currently holds the profile and session tables plus the profile
+timestamp trigger; document records remain filesystem-based.
 The configured root must not be within the frontend tree. A path inside the
 repository is allowed only beneath the git-ignored `backend/data` or `uploads`
 directories; external paths are also supported. Each document path is

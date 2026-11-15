@@ -13,11 +13,12 @@
 ### Database foundation (not an API)
 
 Supabase Auth manages identity and credentials. Alembic manages application
-schema migrations; the initial private `app.user_profiles` table stores
-application-specific profile data and references `auth.users(id)`. The table
-is not exposed through the Supabase Data API and is not yet used by these
-routes. Session authentication, document ownership, and RLS are not
-implemented.
+schema migrations. The private schema contains `app.user_profiles`, linked to
+`auth.users(id)`, and `app.app_sessions`, whose opaque-session and
+encrypted-refresh-token fields are schema foundations only. Neither table is
+exposed through the Supabase Data API or used by these routes. Authentication
+endpoints, session handling/resolver, refresh-token encryption/key management,
+document ownership, and RLS are not implemented.
 
 ### `GET /api/health`
 
@@ -273,9 +274,9 @@ The API stores the original PDF and extracted document JSON in
 `backend/data/documents` by default; `DOCUMENT_STORAGE_DIR` can override it.
 Storage filenames use generated IDs, and this directory is git-ignored. There
 are no database-backed document records, authentication, ownership
-enforcement, or multi-instance coordination. The profile table is the only
-application table at this stage. Files persist until deleted through the API
-or explicit local cleanup. Pages without selectable
+enforcement, or multi-instance coordination. The profile and session tables
+are the only application tables at this stage. Files persist until deleted
+through the API or explicit local cleanup. Pages without selectable
 text are rendered at `OCR_RENDER_DPI` (default 300) and processed with a local
 Tesseract executable when `OCR_ENABLED=true` (default). `TESSERACT_CMD` selects
 the executable, `OCR_LANGUAGE` selects trained data (default `eng`),

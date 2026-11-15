@@ -24,9 +24,10 @@ AI-generated study aids.
 - Permanent document deletion with tombstone-based interruption handling.
 - Configurable retention and storage diagnostics through an explicit,
   dry-run-by-default cleanup command.
-- A private PostgreSQL `app.user_profiles` table linked to Supabase Auth,
+- Private PostgreSQL `app.user_profiles` and `app.app_sessions` tables,
   created and versioned by Alembic. Supabase Auth remains responsible for
-  identity and credentials.
+  identity and credentials; the session schema is designed for opaque browser
+  sessions and encrypted refresh-token storage.
 - A React PDF upload and reader with document summary, page navigation,
   OCR/extraction status, detected headings, layout details, region selection,
   and confirmed deletion of the active document.
@@ -70,9 +71,11 @@ Backend tests emit a non-blocking Starlette deprecation warning about its
 
 ### Planned, not implemented
 
-Session authentication, document ownership enforcement, and RLS have not been
-implemented. The profile table is not yet used by the API. Gemini explanations,
-audio, memorization tools, and exam practice remain future work. Automatic
+Authentication endpoints and actual session handling have not been
+implemented; the profile and session tables are not yet used by the API. The
+session resolver, refresh-token encryption and key management, document
+ownership enforcement, and RLS remain future work. Gemini explanations, audio,
+memorization tools, and exam practice also remain future work. Automatic
 full-page OCR is limited to pages with no selectable text; selected-region OCR
 is available separately. Neither guarantees correct recognition. See the
 [development roadmap](docs/DEVELOPMENT_ROADMAP.md).

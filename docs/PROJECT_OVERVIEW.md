@@ -53,13 +53,15 @@ as an initial audience.
 The implementation and current limits are documented in the
 [API design](API_DESIGN.md) and [system architecture](SYSTEM_ARCHITECTURE.md).
 
-## Profile database foundation
+## Identity and session schema foundation
 
 Supabase Auth manages user identity and credentials. Alembic manages
-application-schema migrations, and the private `app.user_profiles` table stores
-application-specific profile data linked to `auth.users(id)`. The current API
-does not use this table; session authentication, document ownership, and RLS
-are not implemented.
+application-schema migrations. The private `app.user_profiles` table stores
+application-specific profile data linked to `auth.users(id)`;
+`app.app_sessions` defines fields for opaque sessions and encrypted
+refresh-token storage. Neither table is used by the current API. Authentication
+endpoints/session handling, the session resolver, token encryption/key
+management, document ownership, and RLS are not implemented.
 
 ## Final ingestion audit
 
@@ -80,9 +82,9 @@ selection.
 **Known limitations:** Synthetic tests do not establish accuracy for
 arbitrary PDFs. OCR confidence is a review signal, not correctness. Upload and
 OCR remain synchronous from the client's perspective. The frontend has a
-production build/type check but no configured test runner. A private profile
-schema exists, but the frontend has no authentication and documents have no
-database records or ownership enforcement.
+production build/type check but no configured test runner. Private profile and
+session schemas exist, but the frontend has no authentication and documents
+have no database records or ownership enforcement.
 
 The local API has no authentication or ownership checks. Document IDs do not
 authorize access, so the application is suitable only for controlled local
