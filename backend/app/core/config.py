@@ -2,12 +2,22 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_BACKEND_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 _FRONTEND_ROOT = _PROJECT_ROOT / "frontend"
 _REPOSITORY_STORAGE_ROOTS = (
     _PROJECT_ROOT / "backend" / "data",
     _PROJECT_ROOT / "uploads",
 )
+
+
+def load_backend_environment() -> None:
+    load_dotenv(dotenv_path=_BACKEND_ENV_FILE, override=False)
+
+
+load_backend_environment()
 
 
 def _read_origins(value: str) -> list[str]:

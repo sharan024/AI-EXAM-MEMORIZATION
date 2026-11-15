@@ -10,6 +10,15 @@
 
 ## Implemented
 
+### Database foundation (not an API)
+
+Supabase Auth manages identity and credentials. Alembic manages application
+schema migrations; the initial private `app.user_profiles` table stores
+application-specific profile data and references `auth.users(id)`. The table
+is not exposed through the Supabase Data API and is not yet used by these
+routes. Session authentication, document ownership, and RLS are not
+implemented.
+
 ### `GET /api/health`
 
 Returns `200 OK` when the API process is responsive:
@@ -263,9 +272,10 @@ Example response:
 The API stores the original PDF and extracted document JSON in
 `backend/data/documents` by default; `DOCUMENT_STORAGE_DIR` can override it.
 Storage filenames use generated IDs, and this directory is git-ignored. There
-is no database, authentication, ownership enforcement, or multi-instance
-coordination. Files persist until deleted through the API or explicit local
-cleanup. Pages without selectable
+are no database-backed document records, authentication, ownership
+enforcement, or multi-instance coordination. The profile table is the only
+application table at this stage. Files persist until deleted through the API
+or explicit local cleanup. Pages without selectable
 text are rendered at `OCR_RENDER_DPI` (default 300) and processed with a local
 Tesseract executable when `OCR_ENABLED=true` (default). `TESSERACT_CMD` selects
 the executable, `OCR_LANGUAGE` selects trained data (default `eng`),
@@ -291,10 +301,11 @@ Storage security controls and limitations:
 - The store is unencrypted at the application layer. Use BitLocker for local
   development and managed encrypted storage/KMS-based envelope encryption in
   deployment. Keys must not be stored in source control or an ordinary `.env`.
-- There is no authentication or ownership enforcement. A document ID is a
-  locator, not authorization: any client that can reach the API and obtain an
-  ID can retrieve that document. The API remains suitable only for controlled
-  local development until authentication and ownership checks are implemented.
+- There is no session authentication or document ownership enforcement. A
+  document ID is a locator, not authorization: any client that can reach the
+  API and obtain an ID can retrieve that document. The API remains suitable
+  only for controlled local development until authentication and ownership
+  checks are implemented.
 - `DOCUMENT_RETENTION_DAYS` defaults to 90; `0` disables expiration. Retention
   uses upload timestamps and deletes only records with valid metadata and
   matching PDFs. Cleanup is never run at startup.

@@ -24,6 +24,9 @@ AI-generated study aids.
 - Permanent document deletion with tombstone-based interruption handling.
 - Configurable retention and storage diagnostics through an explicit,
   dry-run-by-default cleanup command.
+- A private PostgreSQL `app.user_profiles` table linked to Supabase Auth,
+  created and versioned by Alembic. Supabase Auth remains responsible for
+  identity and credentials.
 - A React PDF upload and reader with document summary, page navigation,
   OCR/extraction status, detected headings, layout details, region selection,
   and confirmed deletion of the active document.
@@ -56,7 +59,7 @@ AI-generated study aids.
   bytes. OCR was not needed for these selectable-text pages, and the memory
   figure excludes native allocations. This does not model a 500-page scanned
   document or concurrent uploads.
-- Backend tests pass (**74 passed, 1 skipped** on Windows), `pip check` reports
+- Backend tests pass (**75 passed, 5 skipped** on Windows), `pip check` reports
   no broken requirements, and
   `npm run build` passes TypeScript and the production Vite build. The
   frontend has no configured test runner. Pylance reports no errors; remaining
@@ -67,10 +70,12 @@ Backend tests emit a non-blocking Starlette deprecation warning about its
 
 ### Planned, not implemented
 
-Gemini explanations, audio, memorization tools, and exam practice remain future
-work. Automatic full-page OCR is limited to pages with no selectable text;
-selected-region OCR is available separately. Neither guarantees correct
-recognition. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
+Session authentication, document ownership enforcement, and RLS have not been
+implemented. The profile table is not yet used by the API. Gemini explanations,
+audio, memorization tools, and exam practice remain future work. Automatic
+full-page OCR is limited to pages with no selectable text; selected-region OCR
+is available separately. Neither guarantees correct recognition. See the
+[development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 
 ### Outstanding
 
@@ -93,9 +98,11 @@ recognition. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 - Node.js 20.19+ (or 22.12+) and npm
 - Git
 
-The UI uses a local Vite development server. No database, AI key, or GPU is
-needed. OCR requires the Tesseract 5 command-line engine and appropriate
-language data to be installed separately.
+The UI uses a local Vite development server. The health and PDF document
+endpoints do not yet query the database; PostgreSQL and Alembic are required to
+apply or inspect the profile-schema migration. No AI key or GPU is needed. OCR
+requires the Tesseract 5 command-line engine and appropriate language data to
+be installed separately.
 
 The VS Code workspace defaults to
 `backend\.venv\Scripts\python.exe` through `python.defaultInterpreterPath`.

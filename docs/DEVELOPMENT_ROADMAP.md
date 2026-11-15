@@ -35,7 +35,7 @@
 - OCR is covered in Phase 1.1 below.
 - PyMuPDF content order may differ from visual reading order for complex
   layouts.
-- Local storage has no authentication, deletion/retention policy,
+- Local storage has no authentication, ownership enforcement,
   application-layer encryption, backup, or multi-instance coordination.
 
 ## 1.1 OCR for scanned pages (implemented)
@@ -153,8 +153,8 @@
   schema, frontend, configuration, and documentation paths.
 - Added synthetic regression cases for empty uploads, embedded scanned regions
   on pages with selectable text, and 300-DPI full-page scans.
-- The final local backend suite passes (74 passed, 1 Windows-specific
-  permission-mode test skipped); `pip check` is clean and the frontend
+- The final local backend suite passes (75 passed, 5 Windows-specific tests
+  skipped); `pip check` is clean and the frontend
   TypeScript/production build passes. No frontend test runner is configured.
 - Synthetic 1-, 25-, and 100-page text extraction and upload checks preserved
   page text and numbering; two- and three-column fixtures matched expected
@@ -182,6 +182,15 @@
   and recovery, and deployment-level resource controls remain prerequisites
   for multi-user or production use.
 
+## 1.6 Database foundation (Step C1 implemented)
+
+- Added the private `app` schema and `app.user_profiles`, linked to
+  `auth.users(id)`, through Alembic. Supabase Auth owns identity and
+  credentials; the profile table contains application-specific data only.
+- Alembic is the sole application-schema migration authority.
+- Not implemented: session authentication, document ownership, RLS, or
+  production runtime/migration role separation.
+
 ## 2. Reader and speech
 
 - Extend the implemented page-wise text reader with section navigation.
@@ -204,10 +213,13 @@
 
 ## 5. Persistence and deployment
 
-- Evaluate Supabase/PostgreSQL only when persistence requirements are defined.
-- Add authentication/ownership, backup, observability, scheduled lifecycle
-  execution, and production storage hardening before handling real student
-  documents at scale.
+- Extend the initial profile schema only after the session, ownership, and
+  authorization stages are approved.
+- Provision separate production migration and runtime database roles before
+  application requests use PostgreSQL.
+- Add authentication/ownership, RLS, backup, observability, scheduled
+  lifecycle execution, and production storage hardening before handling real
+  student documents at scale.
 
 ## Quality gates
 
