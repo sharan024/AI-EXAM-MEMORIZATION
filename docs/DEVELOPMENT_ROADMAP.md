@@ -1,10 +1,19 @@
 # Development roadmap
 
-## Foundation (current)
+## Foundation (implemented and verified)
 
-- Establish backend and frontend scaffolding.
-- Provide a health endpoint and a clean, responsive dashboard shell.
-- Add project documentation, environment templates, and tests.
+- Backend and frontend scaffolding, environment templates, and project
+  documentation are in place.
+- The API health endpoint, local CORS configuration, frontend development
+  proxy, and responsive dashboard are implemented.
+- Verified on Python 3.13.11 and Node.js 26.13.1: backend tests pass, the
+  frontend production build passes, the direct and proxied health checks
+  succeed, and the browser shows both connected and unavailable states.
+- `pip check` reports no broken requirements; the production frontend
+  dependency audit reports no vulnerabilities.
+- Outstanding: the test run emits a non-blocking Starlette deprecation warning
+  for its `TestClient` integration with `httpx`. No PDF or AI study features
+  are implemented yet.
 
 ## 1. Source-faithful PDF ingestion
 

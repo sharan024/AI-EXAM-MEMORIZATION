@@ -7,10 +7,38 @@ AI-generated study aids.
 
 ## Project status
 
-The initial version is a foundation and dashboard shell. It includes a FastAPI
-health endpoint and a React/Vite interface that checks the backend connection.
-PDF extraction, OCR, Gemini explanations, audio, and practice workflows are
-planned modules; they are not represented as working features yet.
+### Implemented
+
+- FastAPI application configuration, local-development CORS, and
+  `GET /api/health`.
+- Responsive React/Vite dashboard with backend connection, loading, and
+  unavailable states.
+- Vite development proxy for `/api` requests.
+
+### Verified
+
+- Backend health endpoint and Vite-proxied health endpoint both return
+  `{"status":"ok"}`.
+- Backend `.env.example` loads through Uvicorn's `--env-file` option; the
+  configured frontend origin passes a CORS preflight.
+- Browser displays both connected and backend-unavailable states.
+- Backend test suite passes (1 test); `npm run build` passes.
+- `pip check` reports no broken requirements; production frontend dependency
+  audit reports no vulnerabilities.
+
+The test run emits a non-blocking Starlette deprecation warning about its
+`TestClient` integration with `httpx`.
+
+### Planned, not implemented
+
+PDF upload and extraction, OCR, Gemini explanations, audio, memorization tools,
+and exam practice are future work; the current dashboard does not claim to
+provide them. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
+
+### Outstanding
+
+- The current foundation has no document-processing or study features.
+- The test client emits the deprecation warning noted above.
 
 ## Requirements
 
@@ -54,7 +82,7 @@ npm run dev
 Open the local URL printed by Vite. The frontend calls the backend health
 endpoint through the Vite development proxy.
 
-## Checks
+## Run checks
 
 ```powershell
 python -m pytest backend\tests
