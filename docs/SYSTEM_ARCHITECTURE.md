@@ -120,6 +120,32 @@ uploads still occupy a request until processing completes. Text ordering and
 recognition can be imperfect, particularly for formulas, tables, columns,
 superscripts, and diagram labels.
 
+### Final synthetic audit observations
+
+The regression suite verifies exact text/page association for generated text
+fixtures and expected left-to-right block ordering for simple two- and
+three-column pages. These are fixture results, not a general extraction
+accuracy claim. A local Tesseract 5.5.3 run on 300-DPI, 40-DPI, and rotated
+synthetic scans misread `V = I x R` in all three cases; all results required
+review. Mean word-confidence values were 70.93, 67.03, and 79.51,
+respectively, illustrating that such values do not verify technical content.
+The OCR strings were `Engineering formulas: V=!1xR` (300 DPI),
+`Engineering formulas: V=|x RFR` (40 DPI), and
+`Engineering formulas: V =| xR` (rotated).
+
+In one text-only local upload run, synthetic 1-, 25-, and 100-page files
+(818 B, 9,368 B, and 36,557 B) completed in 0.044 s, 0.069 s, and 0.217 s.
+A 100-page processor-only Python `tracemalloc` sample peaked at 708,663
+Python-allocated bytes; this does not measure native PyMuPDF allocations or
+Tesseract child-process memory. These small tests are not production
+benchmarks. They support synchronous processing only for the current
+local-development scope; large or OCR-heavy uploads may occupy a request for
+longer and should eventually use a job mechanism.
+A text-only 500-page upload at the configured limit completed in 3.892 s for
+a 187,049-byte PDF, with a 4,938,119-byte Python `tracemalloc` peak. OCR was
+not needed; this does not model 500 scanned pages, native memory, or
+concurrent requests.
+
 ## Planned backend boundaries
 
 - `api/routes/`: HTTP transport and request/response orchestration.
@@ -167,7 +193,7 @@ crops are in-memory; Tesseract receives image bytes over stdin. Upload files
 are explicitly closed after processing.
 
 This local development store is unencrypted at the application layer and has
-with no authentication, document ownership enforcement, backup, or
+no authentication, document ownership enforcement, backup, or
 multi-instance coordination. Document IDs are locators, not authorization: any
 client able to reach the API and obtain an ID can retrieve the document. The
 API is suitable only for controlled local development until authentication and

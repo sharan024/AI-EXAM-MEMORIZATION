@@ -35,12 +35,32 @@ AI-generated study aids.
   extraction, single/two-column reading order, uncertain and overlapping
   layouts, image/table/diagram metadata, region preview/OCR, persistence, OCR
   status and failure paths, mixed documents, and page/outline retrieval.
-  Tesseract integration tests use synthetic scans, including a rotated page
-  and technical text in a table.
+  Tesseract integration tests use high- and low-resolution scans, a rotated
+  page, selected regions, and technical text in a table.
 - Browser upload was verified end-to-end using a synthetic two-page PDF,
   including page navigation and the embedded outline.
-- Backend tests and `npm run build` pass; `pip check` reports no broken
-  requirements.
+- Synthetic text-only uploads with 1, 25, and 100 pages matched expected page
+  text and numbering. Two- and three-column fixtures produced the expected
+  analyzed block order, separate from the original extraction.
+- In a local Tesseract 5.5.3 audit, 300-DPI, 40-DPI, and rotated formula scans
+  all required review and misread `V = I x R`. Even a non-low mean confidence
+  score did not verify the formula.
+- Text-only upload endpoint times were 0.044 s (1 page, 818 bytes), 0.069 s
+  (25 pages, 9,368 bytes), and 0.217 s (100 pages, 36,557 bytes). A
+  100-page processor-only `tracemalloc` sample peaked at 708,663
+  Python-allocated bytes; this excludes native PyMuPDF allocations and child
+  process memory. These small synthetic runs are not production performance
+  guarantees.
+- A text-only 500-page upload at the configured page limit succeeded in
+  3.892 s (187,049-byte PDF); its Python `tracemalloc` peak was 4,938,119
+  bytes. OCR was not needed for these selectable-text pages, and the memory
+  figure excludes native allocations. This does not model a 500-page scanned
+  document or concurrent uploads.
+- Backend tests pass (**74 passed, 1 skipped** on Windows), `pip check` reports
+  no broken requirements, and
+  `npm run build` passes TypeScript and the production Vite build. The
+  frontend has no configured test runner. Pylance reports no errors; remaining
+  warnings are platform-specific branches and unused test parameters.
 
 Backend tests emit a non-blocking Starlette deprecation warning about its
 `TestClient` integration with `httpx`.
@@ -48,8 +68,9 @@ Backend tests emit a non-blocking Starlette deprecation warning about its
 ### Planned, not implemented
 
 Gemini explanations, audio, memorization tools, and exam practice remain future
-work. OCR is limited to pages with no selectable text and does not guarantee
-correct recognition. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
+work. Automatic full-page OCR is limited to pages with no selectable text;
+selected-region OCR is available separately. Neither guarantees correct
+recognition. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 
 ### Outstanding
 
@@ -59,6 +80,8 @@ correct recognition. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 - Layout, table, image, and diagram detection is heuristic. Complex columns,
   sidebars, overlapping content, formulas, and scan regions can still require
   manual review; no table reconstruction or diagram interpretation is claimed.
+- Synthetic fixtures do not establish extraction accuracy for arbitrary
+  academic PDFs. The formula errors above are a concrete OCR limitation.
 - Processing remains synchronous from the upload client's perspective. Large
   PDFs can take time even though CPU-bound work runs outside the async event
   loop.

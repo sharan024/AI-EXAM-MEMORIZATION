@@ -62,6 +62,41 @@ def make_scanned_pdf(
     return content
 
 
+def make_high_resolution_scanned_pdf(text: str) -> bytes:
+    source = pymupdf.open()
+    source_page = source.new_page()
+    source_page.insert_text((72, 90), text, fontsize=24)
+    image = source_page.get_pixmap(
+        dpi=300,
+        colorspace=pymupdf.csGRAY,
+        alpha=False,
+    ).tobytes("jpeg")
+    source.close()
+
+    document = pymupdf.open()
+    page = document.new_page()
+    page.insert_image(page.rect, stream=image)
+    content = document.tobytes()
+    document.close()
+    return content
+
+
+def make_embedded_scanned_region_pdf() -> bytes:
+    source = pymupdf.open()
+    source_page = source.new_page()
+    source_page.insert_text((72, 90), "Embedded scanned engineering text", fontsize=18)
+    image = source_page.get_pixmap(dpi=150).tobytes("png")
+    source.close()
+
+    document = pymupdf.open()
+    page = document.new_page(width=600, height=800)
+    page.insert_text((50, 80), "Selectable source text remains unchanged.")
+    page.insert_image(pymupdf.Rect(50, 150, 550, 450), stream=image)
+    content = document.tobytes()
+    document.close()
+    return content
+
+
 def make_mixed_pdf() -> bytes:
     document = pymupdf.open()
     text_page = document.new_page()
@@ -303,6 +338,13 @@ def test_empty_zero_page_pdf_is_rejected(client: TestClient) -> None:
 
     assert response.status_code == 422
     assert response.json()["detail"] == "The PDF contains no pages."
+
+
+def test_empty_upload_is_rejected(client: TestClient) -> None:
+    response = upload(client, b"")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "The uploaded file is empty."
 
 
 def test_non_pdf_extension_is_rejected_even_for_pdf_content(client: TestClient) -> None:
@@ -630,6 +672,39 @@ def test_selected_region_low_confidence_is_saved_for_review(
     assert response.json()["status"] == "requires_review"
     assert response.json()["warnings"][0]["code"] == "region_ocr_low_confidence"
     assert saved_page["region_ocr_results"][0]["text"] == "Uncertain region text"
+
+
+def test_embedded_scanned_region_requires_selected_ocr_and_preserves_source(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    provider = StubOCRProvider(OCRResult("Manual region result", 92, 3, 0))
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+
+    uploaded = upload(client, make_embedded_scanned_region_pdf())
+    document_id = uploaded.json()["document_id"]
+    original_page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert original_page["extracted_text"].strip() == (
+        "Selectable source text remains unchanged."
+    )
+    assert original_page["ocr_status"] == "not_needed"
+    assert original_page["ocr_text"] is None
+    assert original_page["layout"]["image_regions"][0]["candidate_for_review"] is True
+    assert provider.calls == []
+
+    response = client.post(
+        f"/api/documents/{document_id}/pages/1/ocr-regions",
+        json={"region": {"x0": 0.05, "y0": 0.15, "x1": 0.95, "y1": 0.6}},
+    )
+    saved_page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert response.status_code == 201
+    assert response.json()["text"] == "Manual region result"
+    assert saved_page["extracted_text"] == original_page["extracted_text"]
+    assert saved_page["ocr_text"] is None
+    assert saved_page["region_ocr_results"][0]["text"] == "Manual region result"
+    assert len(provider.calls) == 1
 
 
 @requires_tesseract
@@ -1016,6 +1091,27 @@ def test_pdf_processor_runs_tesseract_on_a_scanned_page(monkeypatch) -> None:
     assert "source-faithful" in (page.ocr_text or "").lower()
     assert page.ocr_provider == "tesseract"
     assert page.ocr_confidence is not None
+
+
+@requires_tesseract
+def test_pdf_processor_runs_tesseract_on_a_high_resolution_scan(monkeypatch) -> None:
+    test_settings = replace(
+        processor.settings,
+        tesseract_cmd=shutil.which("tesseract") or "tesseract",
+    )
+    monkeypatch.setattr(processor, "settings", test_settings)
+
+    record = processor.process_pdf(
+        "high-resolution-synthetic-scan.pdf",
+        make_high_resolution_scanned_pdf("Engineering formulas: V = I x R"),
+    )
+
+    page = record.pages[0]
+    assert page.extracted_text == ""
+    assert "engineering formulas" in (page.ocr_text or "").lower()
+    assert page.ocr_provider == "tesseract"
+    assert page.ocr_confidence is not None
+    assert page.ocr_status in {"completed", "requires_review"}
 
 
 @requires_tesseract

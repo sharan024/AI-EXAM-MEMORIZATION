@@ -326,3 +326,23 @@ Upload processing is synchronous from the client perspective, although CPU
 work runs in a worker thread. Per-page OCR timeouts and separate OCR/preview
 pixel limits bound rendering. There is no background job system. Storage
 failures return a generic `500` response without exposing filesystem paths.
+
+## Final audit status
+
+Synthetic regression tests verify exact extracted text and one-based page
+references for their generated text fixtures, plus expected reading order for
+simple two- and three-column layouts. OCR remains best-effort: a local
+Tesseract 5.5.3 audit misread the same synthetic formula in high-resolution,
+low-resolution, and rotated scans, and each required review. Neither OCR
+confidence nor the tested fixture results are accuracy guarantees for other
+documents.
+
+Local upload timing for small text-only 1-, 25-, and 100-page synthetic files
+was 0.044 s, 0.069 s, and 0.217 s respectively. These measurements do not
+include OCR and are not production capacity targets. The current synchronous
+request flow is intended for controlled local development; large and
+OCR-heavy documents may require background processing.
+A selectable-text 500-page synthetic PDF (187,049 bytes) uploaded
+successfully in 3.892 s with a 4,938,119-byte Python `tracemalloc` peak.
+Native library memory is not included; this test does not model scanned pages
+or concurrent uploads.

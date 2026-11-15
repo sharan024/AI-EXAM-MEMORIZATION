@@ -147,6 +147,41 @@
 - Windows ACLs are inherited and must be reviewed by the operator. Cleanup is
   local and process-based, without distributed coordination or backup.
 
+## 1.5 Final PDF ingestion audit (implemented and verified)
+
+- Inspected the extraction, OCR, layout, region, storage, lifecycle, API,
+  schema, frontend, configuration, and documentation paths.
+- Added synthetic regression cases for empty uploads, embedded scanned regions
+  on pages with selectable text, and 300-DPI full-page scans.
+- The final local backend suite passes (74 passed, 1 Windows-specific
+  permission-mode test skipped); `pip check` is clean and the frontend
+  TypeScript/production build passes. No frontend test runner is configured.
+- Synthetic 1-, 25-, and 100-page text extraction and upload checks preserved
+  page text and numbering; two- and three-column fixtures matched expected
+  analyzed order.
+- Tesseract 5.5.3 processed high-resolution, low-resolution, and rotated
+  synthetic scans, but misread `V = I x R` in all three and emitted review
+  warnings. OCR output must not be presented as verified technical content.
+- Synthetic text-only upload timings were 0.044 s (1 page), 0.069 s (25
+  pages), and 0.217 s (100 pages). These small fixtures are not a production
+  performance guarantee; traced Python allocations also exclude native
+  library and OCR subprocess memory.
+
+### Audit conclusions and remaining work
+
+- Source text, OCR output, page references, layout metadata, warnings, and
+  lifecycle behavior are separately represented and covered by tests. Layout
+  and heading analysis remain heuristics; table and diagram regions are not
+  reconstructed or interpreted.
+- OCR confidence is not a correctness score. Formula, terminology, diagram
+  label, and table recognition need source comparison.
+- Synchronous upload is acceptable only for the current bounded local
+  development use. Measure representative deployment workloads and introduce
+  background jobs before serving large or concurrent documents.
+- Authentication and ownership checks, a production storage design, backup
+  and recovery, and deployment-level resource controls remain prerequisites
+  for multi-user or production use.
+
 ## 2. Reader and speech
 
 - Extend the implemented page-wise text reader with section navigation.

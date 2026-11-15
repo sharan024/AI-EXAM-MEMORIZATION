@@ -52,6 +52,29 @@ as an initial audience.
 The implementation and current limits are documented in the
 [API design](API_DESIGN.md) and [system architecture](SYSTEM_ARCHITECTURE.md).
 
+## Final ingestion audit
+
+**Tested:** Backend regression tests exercise synthetic text PDFs, one-based
+page references, two- and three-column ordering, page coordinates, headings,
+tables, image/vector regions, OCR confidence and failure paths, mixed pages,
+selected-region OCR, and document lifecycle safety. Synthetic text-only
+uploads with 1, 25, and 100 pages matched their expected page text exactly.
+Tesseract 5.5.3 processed high-resolution, low-resolution, and rotated scans,
+but misread `V = I x R` in all three and marked them for review.
+
+**Partially supported:** Geometric reading order, heading detection, image
+candidate flags, caption association, table detection, and vector-graphic
+regions are heuristics. Full-page OCR applies only where no selectable text is
+found; embedded images on text-bearing pages require explicit region
+selection.
+
+**Known limitations:** Synthetic tests do not establish accuracy for
+arbitrary PDFs. OCR confidence is a review signal, not correctness. Upload and
+OCR remain synchronous from the client's perspective. The frontend has a
+production build/type check but no configured test runner. There is no
+authentication, document ownership, database, or production performance
+guarantee.
+
 The local API has no authentication or ownership checks. Document IDs do not
 authorize access, so the application is suitable only for controlled local
 development until those controls are implemented. Deletion is a logical

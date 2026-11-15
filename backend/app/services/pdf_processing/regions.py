@@ -9,7 +9,7 @@ from app.schemas.documents import (
     NormalizedRegion,
     RegionOCRResult,
 )
-from app.services.pdf_processing.ocr import OCRProcessingError, OCRProvider
+from app.services.pdf_processing.ocr import OCRProvider
 
 
 class PDFRegionError(Exception):
