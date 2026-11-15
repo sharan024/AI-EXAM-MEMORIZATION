@@ -17,6 +17,11 @@ from app.schemas.documents import (
     PageSummary,
     PDFMetadata,
 )
+from app.services.pdf_processing.ocr import (
+    OCRProcessingError,
+    OCRProvider,
+    TesseractOCRProvider,
+)
 
 PDF_SIGNATURE = b"%PDF-"
 SIGNATURE_SCAN_BYTES = 1024
@@ -44,6 +49,17 @@ class PDFInputError(Exception):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+
+
+def _create_ocr_provider() -> OCRProvider | None:
+    if not settings.ocr_enabled:
+        return None
+    return TesseractOCRProvider(
+        command=settings.tesseract_cmd or "tesseract",
+        language=settings.ocr_language or "eng",
+        timeout_seconds=settings.ocr_page_timeout_seconds,
+        minimum_confidence=settings.ocr_min_confidence,
+    )
 
 
 def _is_heading_like(text: str) -> bool:
@@ -177,6 +193,7 @@ def process_pdf(filename: str, content: bytes) -> DocumentRecord:
         pages: list[PageExtractionResult] = []
         heuristic_headings: list[DetectedHeading] = []
         document_warnings: list[ExtractionWarning] = []
+        ocr_provider = _create_ocr_provider()
 
         for index in range(document.page_count):
             page_number = index + 1
@@ -224,19 +241,108 @@ def process_pdf(filename: str, content: bytes) -> DocumentRecord:
                     )
                 )
             else:
-                warning = ExtractionWarning(
-                    code="no_extractable_text",
-                    message="No selectable text was found. OCR is not configured for this page.",
-                    page_number=page_number,
+                page_warnings = [
+                    ExtractionWarning(
+                        code="no_extractable_text",
+                        message="No selectable text was found on this page.",
+                        page_number=page_number,
+                    )
+                ]
+                ocr_status = "disabled" if ocr_provider is None else "failed"
+                ocr_text: str | None = None
+                ocr_provider_name = (
+                    ocr_provider.name if ocr_provider is not None else None
                 )
-                document_warnings.append(warning)
+                ocr_confidence: float | None = None
+                ocr_word_count = 0
+                ocr_low_confidence_word_count = 0
+
+                if ocr_provider is None:
+                    ocr_warning = ExtractionWarning(
+                        code="ocr_disabled",
+                        message="OCR is disabled; no OCR text was generated.",
+                        page_number=page_number,
+                    )
+                else:
+                    try:
+                        render_scale = settings.ocr_render_dpi / 72
+                        estimated_pixels = (
+                            page.rect.width
+                            * page.rect.height
+                            * render_scale
+                            * render_scale
+                        )
+                        if estimated_pixels > settings.ocr_max_page_pixels:
+                            raise OCRProcessingError(
+                                "Rendered page exceeds the configured OCR pixel limit."
+                            )
+                        page_image = page.get_pixmap(
+                            dpi=settings.ocr_render_dpi,
+                            alpha=False,
+                        ).tobytes("png")
+                        ocr_result = ocr_provider.extract_text(page_image)
+                        ocr_text = ocr_result.text
+                        ocr_word_count = ocr_result.word_count
+                        ocr_low_confidence_word_count = (
+                            ocr_result.low_confidence_word_count
+                        )
+                        if ocr_result.average_confidence is not None:
+                            ocr_confidence = round(
+                                ocr_result.average_confidence,
+                                2,
+                            )
+
+                        if not ocr_text.strip():
+                            ocr_status = "requires_review"
+                            ocr_warning = ExtractionWarning(
+                                code="ocr_no_text",
+                                message="OCR did not recognize text on this page; review the PDF page.",
+                                page_number=page_number,
+                            )
+                        elif ocr_confidence is None:
+                            ocr_status = "requires_review"
+                            ocr_warning = ExtractionWarning(
+                                code="ocr_confidence_unavailable",
+                                message="OCR returned text without confidence data; review the result.",
+                                page_number=page_number,
+                            )
+                        elif (
+                            ocr_confidence < settings.ocr_min_confidence
+                            or ocr_low_confidence_word_count > 0
+                        ):
+                            ocr_status = "requires_review"
+                            ocr_warning = ExtractionWarning(
+                                code="ocr_low_confidence",
+                                message="OCR confidence is low for one or more words; review the result against the PDF.",
+                                page_number=page_number,
+                            )
+                        else:
+                            ocr_status = "completed"
+                            ocr_warning = None
+                    except (OCRProcessingError, RuntimeError, pymupdf.FileDataError):
+                        ocr_status = "failed"
+                        ocr_warning = ExtractionWarning(
+                            code="ocr_processing_failed",
+                            message="OCR could not process this page.",
+                            page_number=page_number,
+                        )
+
+                if ocr_warning is not None:
+                    page_warnings.append(ocr_warning)
+                    document_warnings.append(ocr_warning)
                 pages.append(
                     PageExtractionResult(
                         page_number=page_number,
                         extracted_text=extracted_text,
                         status="requires_ocr",
                         has_extractable_text=False,
-                        warnings=[warning],
+                        warnings=page_warnings,
+                        ocr_status=ocr_status,
+                        ocr_text=ocr_text,
+                        ocr_provider=ocr_provider_name,
+                        ocr_confidence=ocr_confidence,
+                        ocr_word_count=ocr_word_count,
+                        ocr_low_confidence_word_count=ocr_low_confidence_word_count,
                     )
                 )
 
@@ -259,6 +365,12 @@ def process_pdf(filename: str, content: bytes) -> DocumentRecord:
             pages_with_text=sum(page.has_extractable_text for page in pages),
             pages_requiring_ocr=sum(page.status == "requires_ocr" for page in pages),
             pages_with_errors=sum(page.status == "extraction_error" for page in pages),
+            pages_ocr_processed=sum(page.ocr_status == "completed" for page in pages),
+            pages_ocr_requiring_review=sum(
+                page.ocr_status == "requires_review" for page in pages
+            ),
+            pages_ocr_failed=sum(page.ocr_status == "failed" for page in pages),
+            pages_ocr_disabled=sum(page.ocr_status == "disabled" for page in pages),
         )
         processing_status = (
             "completed"

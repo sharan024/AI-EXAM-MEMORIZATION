@@ -27,14 +27,15 @@ development proxy forwards `/api` requests to the local backend.
    Extracted page text is stored as returned; whitespace and wording are not
    normalized or rewritten.
 3. Each page is assigned a one-based page number and status. Pages without
-   non-whitespace selectable text receive `requires_ocr` and a warning.
+   non-whitespace selectable text are rendered at the configured DPI and
+   passed to the OCR provider. OCR failures and uncertain results are warnings.
 4. A generated UUID identifies the document. The original PDF and a JSON record
-   containing metadata, page text, statuses, warnings, and outline are stored
-   under that ID in the configured local directory. Temporary files are
-   written before being moved into place.
+   containing metadata, original extracted text, separate OCR text/status,
+   warnings, and outline are stored under that ID in the configured local
+   directory. Temporary files are written before being moved into place.
 5. The frontend requests metadata, pages, and outline separately. It renders
-   extracted text as text (not HTML) and makes page and OCR-required states
-   visible.
+   original extracted text and OCR output in separate text-only panels, with
+   page references and uncertainty states.
 
 ### Outline provenance
 
@@ -44,12 +45,39 @@ likely headings. Heuristic results are labeled
 `typographic_heuristic` and are explicitly not confirmed document structure.
 If neither source produces headings, the outline method is `none`.
 
-### OCR extension point
+### OCR provider and provenance
 
-`services/pdf_processing/ocr.py` defines an `OCRProvider` protocol for a future
-adapter. No OCR engine, OCR call, or OCR-derived text is included in this
-phase. A page with no selectable text may be scanned or simply blank; the
-current extractor cannot distinguish those cases.
+`services/pdf_processing/ocr.py` defines a structured `OCRProvider` protocol
+and a Tesseract adapter. PyMuPDF renders only pages without selectable text;
+Tesseract is invoked through its command-line interface using TSV output.
+Provider output, mean word confidence, recognized word counts, provider name,
+and per-page OCR state are stored separately from `extracted_text`. The OCR
+text is never merged into, used to replace, or automatically corrected as
+source text.
+
+OCR status is `not_needed`, `disabled`, `completed`, `requires_review`, or
+`failed`. A page requires review when OCR recognizes no text, confidence is
+unavailable, the mean confidence is below the configured threshold, or any
+recognized word falls below that threshold. Tesseract confidence is a
+recognizer score, not a probability that the text is correct. The page's
+extraction `status` remains `requires_ocr` when the PDF provided no selectable
+text, even when separate OCR output is available.
+
+The local Tesseract executable, language data, render DPI, maximum page pixels,
+per-page timeout, and confidence threshold are controlled by environment
+settings. The default uses English and 300 DPI; orientation detection also
+needs Tesseract's `osd` data. A page exceeding `OCR_MAX_PAGE_PIXELS` is marked
+failed before rasterization to bound per-page image memory. OCR is CPU-only and
+requires no GPU or additional Python OCR package. A missing or failing engine
+does not discard the upload: the page is returned with an explicit failure
+status and warning.
+
+OCR is page-granular: a page with some selectable text is not sent to OCR, so
+raster images embedded alongside selectable text may be missed. Text ordering
+and recognition can be imperfect, particularly for formulas, tables,
+multi-column layouts, superscripts, and diagram labels. OCR remains synchronous
+within the upload operation, although processing runs outside the async event
+loop and each Tesseract page has a timeout.
 
 ## Planned backend boundaries
 
@@ -68,12 +96,12 @@ committed.
 
 ## Source-preserving document model
 
-The local JSON record stores page-indexed extracted source text and document
-metadata independently from generated study aids. No generated study content
-is produced by this phase. PyMuPDF's content order is retained without visual
+The local JSON record stores page-indexed extracted source text and OCR text
+independently from generated study aids. No generated study content is
+produced by this phase. PyMuPDF's content order is retained without visual
 re-sorting; multi-column, positioned, or scanned layouts may not reflect a
-reader's intended visual order. Extracted text is a parser result, not a
-guarantee of exact visual fidelity to every PDF glyph or layout.
+reader's intended visual order. Extracted and OCR text are parser results, not
+a guarantee of exact visual fidelity to every PDF glyph or layout.
 
 ## Storage and external services
 
@@ -86,6 +114,6 @@ coordination. Production storage requires an explicit privacy and access-control
 design. Supabase/PostgreSQL can be evaluated when ownership, persistence, or
 multi-device sync is required.
 
-Gemini and text-to-speech remain planned provider integrations. OCR should be
-selected per deployment needs rather than installing a large local OCR stack by
-default.
+Gemini and text-to-speech remain planned provider integrations. Tesseract is
+the current OCR provider; the protocol allows a different engine to be added
+without changing the original-text field or API provenance model.

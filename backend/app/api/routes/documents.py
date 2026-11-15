@@ -1,4 +1,5 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.schemas.documents import (
@@ -37,7 +38,7 @@ def _get_document(document_id: str) -> DocumentRecord:
 async def upload_document(file: UploadFile = File(...)) -> UploadResponse:
     content = await file.read(settings.max_upload_size_bytes + 1)
     try:
-        record = process_pdf(file.filename or "", content)
+        record = await run_in_threadpool(process_pdf, file.filename or "", content)
         _store().save(record, content)
     except PDFInputError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc

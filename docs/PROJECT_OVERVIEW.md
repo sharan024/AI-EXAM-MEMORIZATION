@@ -31,21 +31,22 @@ as an initial audience.
 - Extract selectable text page by page with PyMuPDF and retain page numbers,
   page status, warnings, and PDF metadata.
 - Store the original PDF and extraction record locally without a database.
+- OCR pages without selectable text using Tesseract, while keeping OCR output
+  and confidence warnings separate from source extraction.
 - Read document metadata, individual extracted pages, and a detected outline
   through the API and frontend.
-- Flag pages without selectable text as requiring OCR; no OCR is run.
+- Display source text and OCR text distinctly; mark uncertain OCR for review.
 
 The implementation and current limits are documented in the
 [API design](API_DESIGN.md) and [system architecture](SYSTEM_ARCHITECTURE.md).
 
 ## Planned capabilities
 
-- OCR processing for pages marked as requiring OCR.
 - Expanded original-content reader with section navigation and text-to-speech.
 - Source-grounded teacher explanations, kept separate from extracted content.
 - Ordered heading extraction, mnemonics, memory maps, and recall practice.
 - Diagram and formula study tools that retain source labels and references.
 - Exam questions and answer feedback with citations to the source.
 
-OCR processing, speech, Gemini explanations, mnemonics, memory maps, formula
+Speech, Gemini explanations, mnemonics, memory maps, formula
 and diagram practice, and exam answer evaluation are not implemented yet.

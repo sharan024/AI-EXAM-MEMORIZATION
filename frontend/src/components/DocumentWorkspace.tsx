@@ -124,8 +124,8 @@ function DocumentWorkspace() {
           Upload a course PDF
         </h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
-          Extracted text stays separate from future study aids. Scanned pages
-          are flagged; OCR is not enabled.
+          Selectable text is preserved as extracted. Scanned-page OCR is shown
+          separately and should be checked against the PDF.
         </p>
       </div>
 
@@ -198,11 +198,30 @@ function DocumentWorkspace() {
             </span>
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <SummaryItem label="Text pages" value={document.page_summary.pages_with_text} />
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             <SummaryItem
-              label="Need OCR"
+              label="Source-text pages"
+              value={document.page_summary.pages_with_text}
+            />
+            <SummaryItem
+              label="OCR candidates"
               value={document.page_summary.pages_requiring_ocr}
+            />
+            <SummaryItem
+              label="OCR complete"
+              value={document.page_summary.pages_ocr_processed}
+            />
+            <SummaryItem
+              label="Needs review"
+              value={document.page_summary.pages_ocr_requiring_review}
+            />
+            <SummaryItem
+              label="OCR failed"
+              value={document.page_summary.pages_ocr_failed}
+            />
+            <SummaryItem
+              label="OCR disabled"
+              value={document.page_summary.pages_ocr_disabled}
             />
             <SummaryItem label="Page errors" value={document.page_summary.pages_with_errors} />
           </div>
@@ -254,8 +273,9 @@ function DocumentWorkspace() {
                 <div className="mt-4">
                   {page.status === "requires_ocr" && (
                     <p className="mb-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
-                      No selectable text was found on this page. It may be scanned;
-                      OCR is not enabled, so its text has not been extracted.
+                      No selectable source text was found. OCR output, when
+                      available, is generated separately and should be checked
+                      against the PDF.
                     </p>
                   )}
                   {page.status === "extraction_error" && (
@@ -271,6 +291,35 @@ function DocumentWorkspace() {
                       {warning.message}
                     </p>
                   ))}
+                  {page.ocr_status === "completed" && (
+                    <p className="mb-3 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900" role="status">
+                      Tesseract OCR completed. Its mean word confidence is{" "}
+                      {page.ocr_confidence?.toFixed(1)}% across{" "}
+                      {page.ocr_word_count} words; verify the result against the
+                      PDF.
+                    </p>
+                  )}
+                  {page.ocr_status === "requires_review" && (
+                    <p className="mb-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+                      OCR output needs review
+                      {page.ocr_confidence !== null &&
+                        ` (mean word confidence ${page.ocr_confidence.toFixed(1)}%)`}
+                      . Do not treat recognized formulas or technical terms as
+                      confirmed.
+                    </p>
+                  )}
+                  {page.ocr_status === "failed" && (
+                    <p className="mb-3 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+                      OCR failed for this page. The original PDF is retained;
+                      no OCR text was generated.
+                    </p>
+                  )}
+                  {page.ocr_status === "disabled" && (
+                    <p className="mb-3 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+                      OCR is disabled. The original PDF is retained, but no
+                      machine-recognized text is available.
+                    </p>
+                  )}
                   <pre className="max-h-[34rem] min-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50 p-4 font-sans text-sm leading-7 text-slate-800">
                     {page.extracted_text || "No text is available for this page."}
                   </pre>
@@ -278,6 +327,24 @@ function DocumentWorkspace() {
                     Source page {page.page_number}; extracted text is shown without
                     AI rewriting.
                   </p>
+                  {page.ocr_text !== null && (
+                    <section
+                      className="mt-5"
+                      aria-labelledby="ocr-output-title"
+                    >
+                      <h5 id="ocr-output-title" className="font-semibold">
+                        OCR-generated text (not original source text)
+                      </h5>
+                      <pre className="mt-2 max-h-[34rem] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-amber-200 bg-amber-50/50 p-4 font-sans text-sm leading-7 text-slate-800">
+                        {page.ocr_text || "OCR did not recognize any text."}
+                      </pre>
+                      <p className="mt-2 text-xs text-slate-500">
+                        {page.ocr_provider ?? "OCR"} output for source page{" "}
+                        {page.page_number}. OCR can misread text, formulas, and
+                        labels; compare it with the original PDF.
+                      </p>
+                    </section>
+                  )}
                 </div>
               )}
             </section>

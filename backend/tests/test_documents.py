@@ -1,3 +1,5 @@
+import shutil
+import subprocess
 from dataclasses import replace
 
 import pymupdf
@@ -7,6 +9,126 @@ from fastapi.testclient import TestClient
 from app.api.routes import documents as document_routes
 from app.main import app
 from app.services.pdf_processing import processor
+from app.services.pdf_processing.ocr import (
+    OCRProcessingError,
+    OCRResult,
+    TesseractOCRProvider,
+)
+
+_create_ocr_provider = processor._create_ocr_provider
+
+
+class StubOCRProvider:
+    name = "test-ocr"
+
+    def __init__(
+        self,
+        result: OCRResult | None = None,
+        error: OCRProcessingError | None = None,
+    ) -> None:
+        self.result = result or OCRResult("", None, 0, 0)
+        self.error = error
+        self.calls: list[bytes] = []
+
+    def extract_text(self, page_image: bytes) -> OCRResult:
+        self.calls.append(page_image)
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+def make_scanned_pdf(
+    pages: list[str | None],
+    dpi: int = 150,
+    rotations: dict[int, int] | None = None,
+) -> bytes:
+    document = pymupdf.open()
+    for index, text in enumerate(pages):
+        page = document.new_page()
+        if text:
+            source = pymupdf.open()
+            source_page = source.new_page()
+            source_page.insert_text((72, 90), text, fontsize=18)
+            image = source_page.get_pixmap(dpi=dpi).tobytes("png")
+            source.close()
+            page.insert_image(page.rect, stream=image)
+        if rotations and index in rotations:
+            page.set_rotation(rotations[index])
+    content = document.tobytes()
+    document.close()
+    return content
+
+
+def make_mixed_pdf() -> bytes:
+    document = pymupdf.open()
+    text_page = document.new_page()
+    text_page.insert_text((72, 90), "Selectable first page")
+
+    scanned_page = document.new_page()
+    source = pymupdf.open()
+    source_page = source.new_page()
+    source_page.insert_text((72, 90), "Scanned second page", fontsize=18)
+    image = source_page.get_pixmap(dpi=150).tobytes("png")
+    source.close()
+    scanned_page.insert_image(scanned_page.rect, stream=image)
+
+    content = document.tobytes()
+    document.close()
+    return content
+
+
+def make_scanned_page_image(text: str, rotation: int = 0) -> bytes:
+    document = pymupdf.open()
+    page = document.new_page()
+    page.insert_text((72, 90), text, fontsize=18)
+    if rotation:
+        page.set_rotation(rotation)
+    image = page.get_pixmap(dpi=300).tobytes("png")
+    document.close()
+    return image
+
+
+def make_scanned_table_image() -> bytes:
+    document = pymupdf.open()
+    page = document.new_page(width=500, height=240)
+    for y in (50, 105, 160, 215):
+        page.draw_line((50, y), (450, y))
+    for x in (50, 180, 450):
+        page.draw_line((x, 50), (x, 215))
+    page.insert_text((65, 85), "Symbol", fontsize=16)
+    page.insert_text((195, 85), "Meaning", fontsize=16)
+    page.insert_text((65, 140), "V", fontsize=16)
+    page.insert_text((195, 140), "Voltage", fontsize=16)
+    page.insert_text((65, 195), "I", fontsize=16)
+    page.insert_text((195, 195), "Current", fontsize=16)
+    image = page.get_pixmap(dpi=300).tobytes("png")
+    document.close()
+    return image
+
+
+def _tesseract_available() -> bool:
+    command = shutil.which("tesseract")
+    if command is None:
+        return False
+    try:
+        result = subprocess.run(
+            [command, "--list-langs"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    languages = set(result.stdout.splitlines())
+    return result.returncode == 0 and {"eng", "osd"}.issubset(languages)
+
+
+TESSERACT_AVAILABLE = _tesseract_available()
+requires_tesseract = pytest.mark.skipif(
+    not TESSERACT_AVAILABLE,
+    reason="Tesseract with eng and osd data is required",
+)
 
 
 @pytest.fixture
@@ -17,6 +139,11 @@ def client(tmp_path, monkeypatch) -> TestClient:
     )
     monkeypatch.setattr(document_routes, "settings", test_settings)
     monkeypatch.setattr(processor, "settings", test_settings)
+    monkeypatch.setattr(
+        processor,
+        "_create_ocr_provider",
+        lambda: StubOCRProvider(),
+    )
     return TestClient(app)
 
 
@@ -221,6 +348,225 @@ def test_blank_page_is_marked_as_requiring_ocr(client: TestClient) -> None:
     assert page["status"] == "requires_ocr"
     assert page["has_extractable_text"] is False
     assert page["warnings"][0]["code"] == "no_extractable_text"
+    assert page["ocr_status"] == "requires_review"
+    assert page["warnings"][1]["code"] == "ocr_no_text"
+
+
+def test_scanned_page_ocr_is_stored_separately_and_keeps_page_number(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    provider = StubOCRProvider(
+        OCRResult("Recognized engineering text", 94.2, 3, 0)
+    )
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+
+    uploaded = upload(client, make_scanned_pdf(["Recognized engineering text"]))
+    assert uploaded.status_code == 201, uploaded.text
+    document_id = uploaded.json()["document_id"]
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert uploaded.status_code == 201
+    assert page["page_number"] == 1
+    assert page["extracted_text"] == ""
+    assert page["has_extractable_text"] is False
+    assert page["ocr_text"] == "Recognized engineering text"
+    assert page["ocr_status"] == "completed"
+    assert page["ocr_provider"] == "test-ocr"
+    assert page["ocr_confidence"] == 94.2
+    assert page["ocr_word_count"] == 3
+    assert len(provider.calls) == 1
+    assert uploaded.json()["page_summary"]["pages_ocr_processed"] == 1
+
+
+def test_mixed_pdf_runs_ocr_only_for_pages_without_selectable_text(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    provider = StubOCRProvider(
+        OCRResult("Scanned second page", 91.0, 3, 0)
+    )
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+
+    uploaded = upload(client, make_mixed_pdf())
+    document_id = uploaded.json()["document_id"]
+    first = client.get(f"/api/documents/{document_id}/pages/1").json()
+    second = client.get(f"/api/documents/{document_id}/pages/2").json()
+
+    assert first["extracted_text"].strip() == "Selectable first page"
+    assert first["ocr_status"] == "not_needed"
+    assert first["ocr_text"] is None
+    assert second["page_number"] == 2
+    assert second["extracted_text"] == ""
+    assert second["ocr_text"] == "Scanned second page"
+    assert second["ocr_status"] == "completed"
+    assert len(provider.calls) == 1
+
+
+def test_low_confidence_ocr_is_marked_for_review(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    provider = StubOCRProvider(
+        OCRResult("Uncertain formula text", 48.5, 4, 2)
+    )
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+
+    uploaded = upload(client, make_scanned_pdf(["Uncertain formula text"], dpi=40))
+    document_id = uploaded.json()["document_id"]
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert page["ocr_text"] == "Uncertain formula text"
+    assert page["ocr_status"] == "requires_review"
+    assert page["ocr_confidence"] == 48.5
+    assert page["ocr_low_confidence_word_count"] == 2
+    assert page["warnings"][-1]["code"] == "ocr_low_confidence"
+    assert uploaded.json()["processing_status"] == "completed_with_warnings"
+
+
+def test_ocr_failure_is_reported_without_rejecting_pdf(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    provider = StubOCRProvider(error=OCRProcessingError("private engine detail"))
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+
+    uploaded = upload(client, make_scanned_pdf(["Scanned content"]))
+    document_id = uploaded.json()["document_id"]
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert uploaded.status_code == 201
+    assert page["ocr_status"] == "failed"
+    assert page["ocr_text"] is None
+    assert page["warnings"][-1]["code"] == "ocr_processing_failed"
+    assert "private engine detail" not in str(page)
+    assert uploaded.json()["page_summary"]["pages_ocr_failed"] == 1
+
+
+def test_ocr_can_be_disabled_explicitly(client: TestClient, monkeypatch) -> None:
+    disabled_settings = replace(document_routes.settings, ocr_enabled=False)
+    monkeypatch.setattr(document_routes, "settings", disabled_settings)
+    monkeypatch.setattr(processor, "settings", disabled_settings)
+    monkeypatch.setattr(processor, "_create_ocr_provider", _create_ocr_provider)
+
+    uploaded = upload(client, make_scanned_pdf(["Scanned but disabled"]))
+    document_id = uploaded.json()["document_id"]
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert uploaded.json()["page_summary"]["pages_ocr_disabled"] == 1
+    assert page["ocr_status"] == "disabled"
+    assert page["ocr_text"] is None
+
+
+def test_oversized_ocr_render_is_rejected_before_provider_call(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    limited_settings = replace(
+        document_routes.settings,
+        ocr_max_page_pixels=1_000_000,
+    )
+    provider = StubOCRProvider(OCRResult("not used", 95.0, 2, 0))
+    monkeypatch.setattr(document_routes, "settings", limited_settings)
+    monkeypatch.setattr(processor, "settings", limited_settings)
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+
+    uploaded = upload(client, make_scanned_pdf(["Large rendered page"]))
+    document_id = uploaded.json()["document_id"]
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert page["ocr_status"] == "failed"
+    assert page["ocr_text"] is None
+    assert page["warnings"][-1]["code"] == "ocr_processing_failed"
+    assert provider.calls == []
+
+
+@requires_tesseract
+def test_tesseract_recognizes_synthetic_scanned_page() -> None:
+    provider = TesseractOCRProvider(
+        command=shutil.which("tesseract") or "tesseract",
+        language="eng",
+        timeout_seconds=30,
+        minimum_confidence=60,
+    )
+    result = provider.extract_text(
+        make_scanned_page_image("Engineering OCR sample 7435HS")
+    )
+
+    assert "engineering" in result.text.lower()
+    assert result.word_count >= 3
+    assert result.average_confidence is not None
+
+
+@requires_tesseract
+def test_pdf_processor_runs_tesseract_on_a_scanned_page(monkeypatch) -> None:
+    test_settings = replace(
+        processor.settings,
+        tesseract_cmd=shutil.which("tesseract") or "tesseract",
+    )
+    monkeypatch.setattr(processor, "settings", test_settings)
+
+    record = processor.process_pdf(
+        "synthetic-scan.pdf",
+        make_scanned_pdf(["Source-faithful OCR integration sample"]),
+    )
+
+    page = record.pages[0]
+    assert page.page_number == 1
+    assert page.extracted_text == ""
+    assert "source-faithful" in (page.ocr_text or "").lower()
+    assert page.ocr_provider == "tesseract"
+    assert page.ocr_confidence is not None
+
+
+@requires_tesseract
+def test_low_resolution_scan_is_flagged_for_review(monkeypatch) -> None:
+    test_settings = replace(
+        processor.settings,
+        tesseract_cmd=shutil.which("tesseract") or "tesseract",
+        ocr_min_confidence=80,
+    )
+    monkeypatch.setattr(processor, "settings", test_settings)
+
+    record = processor.process_pdf(
+        "low-resolution-scan.pdf",
+        make_scanned_pdf(["Engineering formulas: V = I x R"], dpi=40),
+    )
+
+    page = record.pages[0]
+    assert page.ocr_text
+    assert page.ocr_confidence is not None
+    assert page.ocr_confidence < 80 or page.ocr_low_confidence_word_count > 0
+    assert page.ocr_status == "requires_review"
+
+
+@requires_tesseract
+def test_tesseract_handles_a_rotated_synthetic_page() -> None:
+    provider = TesseractOCRProvider(
+        command=shutil.which("tesseract") or "tesseract",
+        language="eng",
+        timeout_seconds=30,
+        minimum_confidence=60,
+    )
+    result = provider.extract_text(
+        make_scanned_page_image("Rotated engineering page", rotation=90)
+    )
+
+    assert "rotated" in result.text.lower()
+
+
+@requires_tesseract
+def test_tesseract_recognizes_technical_text_in_a_synthetic_table() -> None:
+    provider = TesseractOCRProvider(
+        command=shutil.which("tesseract") or "tesseract",
+        language="eng",
+        timeout_seconds=30,
+        minimum_confidence=60,
+    )
+    result = provider.extract_text(make_scanned_table_image())
+
+    assert "symbol" in result.text.lower()
+    assert "voltage" in result.text.lower()
 
 
 def test_password_protected_pdf_is_rejected(client: TestClient) -> None:

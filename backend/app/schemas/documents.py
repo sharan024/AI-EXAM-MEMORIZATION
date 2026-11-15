@@ -5,6 +5,9 @@ from pydantic import BaseModel, Field
 
 DocumentProcessingStatus = Literal["completed", "completed_with_warnings"]
 PageExtractionStatus = Literal["extracted", "requires_ocr", "extraction_error"]
+PageOCRStatus = Literal[
+    "not_needed", "disabled", "completed", "requires_review", "failed"
+]
 OutlineDetectionMethod = Literal[
     "embedded_pdf_outline", "typographic_heuristic", "none"
 ]
@@ -31,6 +34,10 @@ class PageSummary(BaseModel):
     pages_with_text: int
     pages_requiring_ocr: int
     pages_with_errors: int
+    pages_ocr_processed: int = 0
+    pages_ocr_requiring_review: int = 0
+    pages_ocr_failed: int = 0
+    pages_ocr_disabled: int = 0
 
 
 class DocumentMetadata(BaseModel):
@@ -55,6 +62,12 @@ class PageExtractionResult(BaseModel):
     status: PageExtractionStatus
     has_extractable_text: bool
     warnings: list[ExtractionWarning] = Field(default_factory=list)
+    ocr_status: PageOCRStatus = "not_needed"
+    ocr_text: str | None = None
+    ocr_provider: str | None = None
+    ocr_confidence: float | None = Field(default=None, ge=0, le=100)
+    ocr_word_count: int = Field(default=0, ge=0)
+    ocr_low_confidence_word_count: int = Field(default=0, ge=0)
 
 
 class PageResponse(PageExtractionResult):

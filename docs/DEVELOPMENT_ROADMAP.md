@@ -9,11 +9,11 @@
   implemented.
 - Verified on Python 3.13.11 and Node.js 26.13.1: backend tests pass, the
   frontend production build passes, synthetic PDF uploads work through the
-  browser, and page navigation displays extracted source text.
+  browser, and page navigation displays extracted source and OCR text.
 - `pip check` reports no broken requirements.
 - Outstanding: the test run emits a non-blocking Starlette deprecation warning
-  for its `TestClient` integration with `httpx`. OCR and AI study features are
-  not implemented.
+  for its `TestClient` integration with `httpx`. AI study features are not
+  implemented.
 
 ## 1. Source-faithful PDF ingestion (implemented)
 
@@ -30,12 +30,35 @@
 
 ### Remaining limitations
 
-- No OCR engine is installed or invoked; blank and scanned pages are not
-  distinguished.
+- OCR is covered in Phase 1.1 below.
 - PyMuPDF content order may differ from visual reading order for complex
   layouts.
 - Local storage has no authentication, deletion/retention policy, encryption,
   backup, or multi-instance coordination.
+
+## 1.1 OCR for scanned pages (implemented)
+
+- Added a Tesseract provider using the existing OCR seam; PyMuPDF renders only
+  pages with no selectable text, and OCR text remains separate from original
+  extracted text.
+- Persist OCR status, provider, mean word confidence, word counts, and review
+  warnings. OCR failures do not discard the uploaded PDF.
+- Added configurable enablement, language, render DPI, page-pixel limit,
+  per-page timeout, and confidence threshold. Tesseract is a system executable;
+  no Python OCR package, model, or GPU dependency was added.
+- Synthetic tests cover scanned and mixed PDFs, one-based page references,
+  confidence review, empty output, disabled OCR, failure handling, rotated
+  pages, and technical text in a table.
+
+### Remaining limitations
+
+- OCR is page-granular and does not run on pages that contain any selectable
+  text, so raster regions within those pages can be missed.
+- Confidence is not an accuracy guarantee. Formulas, tables, multi-column
+  layouts, superscripts, and diagram labels require manual comparison.
+- Blank pages and scans that produce no recognized text both require review.
+- OCR is synchronous during upload and can be slow for large scanned
+  documents.
 
 ## 2. Reader and speech
 

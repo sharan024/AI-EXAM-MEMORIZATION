@@ -3,6 +3,13 @@ export type PageExtractionStatus =
   | "requires_ocr"
   | "extraction_error";
 
+export type PageOCRStatus =
+  | "not_needed"
+  | "disabled"
+  | "completed"
+  | "requires_review"
+  | "failed";
+
 export interface ExtractionWarning {
   code: string;
   message: string;
@@ -14,6 +21,10 @@ export interface PageSummary {
   pages_with_text: number;
   pages_requiring_ocr: number;
   pages_with_errors: number;
+  pages_ocr_processed: number;
+  pages_ocr_requiring_review: number;
+  pages_ocr_failed: number;
+  pages_ocr_disabled: number;
 }
 
 export interface PDFMetadata {
@@ -44,6 +55,12 @@ export interface PageExtraction {
   status: PageExtractionStatus;
   has_extractable_text: boolean;
   warnings: ExtractionWarning[];
+  ocr_status: PageOCRStatus;
+  ocr_text: string | null;
+  ocr_provider: string | null;
+  ocr_confidence: number | null;
+  ocr_word_count: number;
+  ocr_low_confidence_word_count: number;
   document_id: string;
   original_filename: string;
   total_pages: number;

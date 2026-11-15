@@ -58,12 +58,16 @@ Example response:
     "total_pages": 2,
     "pages_with_text": 1,
     "pages_requiring_ocr": 1,
-    "pages_with_errors": 0
+    "pages_with_errors": 0,
+    "pages_ocr_processed": 0,
+    "pages_ocr_requiring_review": 1,
+    "pages_ocr_failed": 0,
+    "pages_ocr_disabled": 0
   },
   "warnings": [
     {
-      "code": "no_extractable_text",
-      "message": "No selectable text was found. OCR is not configured for this page.",
+      "code": "ocr_low_confidence",
+      "message": "OCR confidence is low for one or more words; review the result against the PDF.",
       "page_number": 2
     }
   ]
@@ -89,7 +93,8 @@ Unknown IDs return `404`.
 ### `GET /api/documents/{document_id}/pages/{page_number}`
 
 Returns one-based page number, original extracted text, extraction status,
-whether selectable text was found, and page warnings.
+whether selectable text was found, separate OCR output and status, confidence
+summary, and page warnings.
 
 Example response:
 
@@ -102,12 +107,24 @@ Example response:
   "extracted_text": "Chapter One\nOriginal source text\n",
   "status": "extracted",
   "has_extractable_text": true,
-  "warnings": []
+  "warnings": [],
+  "ocr_status": "not_needed",
+  "ocr_text": null,
+  "ocr_provider": null,
+  "ocr_confidence": null,
+  "ocr_word_count": 0,
+  "ocr_low_confidence_word_count": 0
 }
 ```
 
 Page `status` is `extracted`, `requires_ocr`, or `extraction_error`. An
-out-of-range page or unknown document returns `404`.
+out-of-range page or unknown document returns `404`. `requires_ocr` means the
+PDF had no selectable source text on that page; it remains that status even
+when separate OCR text is present. `ocr_status` is `not_needed`, `disabled`,
+`completed`, `requires_review`, or `failed`. OCR confidence is Tesseract's
+mean recognized-word confidence from 0 to 100, with word counts included; it
+is not an accuracy guarantee. `ocr_text` is never substituted for
+`extracted_text`.
 
 ### `GET /api/documents/{document_id}/outline`
 
@@ -153,6 +170,19 @@ The API stores the original PDF and extracted document JSON in
 Storage filenames use generated IDs, and this directory is git-ignored. There
 is no database, authentication, delete/retention endpoint, or multi-instance
 coordination. Files persist until manually removed. Pages without selectable
-text are flagged for OCR; no OCR is performed. Extracted text follows PyMuPDF's
-content order and may not match visual order in complex layouts. Storage
-failures return a generic `500` response without exposing filesystem paths.
+text are rendered at `OCR_RENDER_DPI` (default 300) and processed with a local
+Tesseract executable when `OCR_ENABLED=true` (default). `TESSERACT_CMD` selects
+the executable, `OCR_LANGUAGE` selects trained data (default `eng`),
+`OCR_MAX_PAGE_PIXELS` bounds rendered page size (default 40,000,000 pixels),
+`OCR_PAGE_TIMEOUT_SECONDS` sets the per-page timeout (default 30), and
+`OCR_MIN_CONFIDENCE` sets the review threshold (default 60). Orientation
+detection uses Tesseract `osd` data. OCR requires no GPU or additional Python
+OCR package. If the executable is unavailable or fails, the upload is retained
+and the page receives an explicit OCR failure status and warning.
+
+Only pages with no selectable text are sent to OCR. Raster diagrams or labels
+on otherwise text-bearing pages may be missed. Tesseract may misread formulas,
+tables, multi-column layouts, superscripts, and diagram labels; compare OCR
+output with the PDF. Extracted text follows PyMuPDF's content order and may not
+match visual order in complex layouts. Storage failures return a generic `500`
+response without exposing filesystem paths.

@@ -14,6 +14,25 @@ def _read_positive_int(name: str, default: int) -> int:
     return value
 
 
+def _read_bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    normalized = value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"{name} must be a boolean value.")
+
+
+def _read_confidence_threshold() -> float:
+    value = float(os.getenv("OCR_MIN_CONFIDENCE", "60"))
+    if not 0 <= value <= 100:
+        raise ValueError("OCR_MIN_CONFIDENCE must be between 0 and 100.")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str
@@ -22,6 +41,13 @@ class Settings:
     max_upload_size_mb: int
     max_pdf_pages: int
     document_storage_dir: Path
+    ocr_enabled: bool
+    tesseract_cmd: str
+    ocr_language: str
+    ocr_render_dpi: int
+    ocr_max_page_pixels: int
+    ocr_page_timeout_seconds: int
+    ocr_min_confidence: float
 
     @property
     def max_upload_size_bytes(self) -> int:
@@ -45,4 +71,11 @@ settings = Settings(
             str(Path(__file__).resolve().parents[2] / "data" / "documents"),
         )
     ).expanduser().resolve(),
+    ocr_enabled=_read_bool("OCR_ENABLED", True),
+    tesseract_cmd=os.getenv("TESSERACT_CMD", "tesseract").strip(),
+    ocr_language=os.getenv("OCR_LANGUAGE", "eng").strip(),
+    ocr_render_dpi=_read_positive_int("OCR_RENDER_DPI", 300),
+    ocr_max_page_pixels=_read_positive_int("OCR_MAX_PAGE_PIXELS", 40_000_000),
+    ocr_page_timeout_seconds=_read_positive_int("OCR_PAGE_TIMEOUT_SECONDS", 30),
+    ocr_min_confidence=_read_confidence_threshold(),
 )
