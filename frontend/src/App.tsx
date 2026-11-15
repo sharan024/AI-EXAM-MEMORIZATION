@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import DocumentWorkspace from "./components/DocumentWorkspace";
 
 type ConnectionState = "checking" | "connected" | "unavailable";
 
@@ -86,40 +87,8 @@ function App() {
           </div>
         </div>
 
-        <div className="mt-10 grid gap-5 lg:grid-cols-[1.4fr_1fr]">
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-            <div className="flex size-11 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800">
-              <svg
-                aria-hidden="true"
-                className="size-5"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth="1.7"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M7 3.75h7l4.25 4.5v11A1.75 1.75 0 0 1 16.5 21h-9A1.75 1.75 0 0 1 5.75 19.25v-13A2.5 2.5 0 0 1 8.25 3.75ZM14 4v5h4.25M8.5 13h7m-7 3.5h7"
-                />
-              </svg>
-            </div>
-            <h2 className="mt-5 text-lg font-semibold">Start with your course PDFs</h2>
-            <p className="mt-2 max-w-lg text-sm leading-6 text-slate-600">
-              The document library and source-preserving reader are next. This
-              starter does not upload or process files yet.
-            </p>
-            <div className="mt-6 flex items-start gap-3 rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
-              <span className="mt-0.5 font-semibold text-emerald-800" aria-hidden="true">
-                i
-              </span>
-              <p>
-                Your documents will remain yours. Extraction confidence and
-                page references will be visible when PDF processing is added.
-              </p>
-            </div>
-          </section>
-
+        <div className="mt-10 grid items-start gap-5 lg:grid-cols-[1.5fr_0.8fr]">
+          <DocumentWorkspace />
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
             <p className="text-sm font-medium text-slate-500">Coming into focus</p>
             <h2 className="mt-2 text-lg font-semibold">A calmer way to revise</h2>

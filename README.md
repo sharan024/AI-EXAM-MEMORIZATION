@@ -11,33 +11,38 @@ AI-generated study aids.
 
 - FastAPI application configuration, local-development CORS, and
   `GET /api/health`.
-- Responsive React/Vite dashboard with backend connection, loading, and
-  unavailable states.
-- Vite development proxy for `/api` requests.
+- PDF upload validation and page-wise text extraction with PyMuPDF.
+- Local storage of the uploaded PDF and source-preserving extraction metadata.
+- Document metadata, page, and outline endpoints.
+- A React PDF upload and reader with document summary, page navigation,
+  extraction warnings, and detected headings.
+- Responsive dashboard, backend connection state, and Vite `/api` proxy.
 
 ### Verified
 
-- Backend health endpoint and Vite-proxied health endpoint both return
-  `{"status":"ok"}`.
-- Backend `.env.example` loads through Uvicorn's `--env-file` option; the
-  configured frontend origin passes a CORS preflight.
-- Browser displays both connected and backend-unavailable states.
-- Backend test suite passes (1 test); `npm run build` passes.
-- `pip check` reports no broken requirements; production frontend dependency
-  audit reports no vulnerabilities.
+- Synthetic-PDF backend tests cover upload validation, text/page extraction,
+  persistence, page and outline retrieval, OCR-required pages, and failure
+  cases.
+- Browser upload was verified end-to-end using a synthetic two-page PDF,
+  including page navigation and the embedded outline.
+- Backend tests and `npm run build` pass; `pip check` reports no broken
+  requirements.
 
-The test run emits a non-blocking Starlette deprecation warning about its
+Backend tests emit a non-blocking Starlette deprecation warning about its
 `TestClient` integration with `httpx`.
 
 ### Planned, not implemented
 
-PDF upload and extraction, OCR, Gemini explanations, audio, memorization tools,
-and exam practice are future work; the current dashboard does not claim to
-provide them. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
+OCR processing, Gemini explanations, audio, memorization tools, and exam
+practice remain future work. Scanned/blank pages are flagged, not OCR'd. See
+the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 
 ### Outstanding
 
-- The current foundation has no document-processing or study features.
+- Local document storage has no authentication, retention policy, or delete
+  endpoint; documents remain on disk until manually removed.
+- PyMuPDF preserves extraction/content order, which may not match visual
+  reading order for complex multi-column or scanned layouts.
 - The test client emits the deprecation warning noted above.
 
 ## Requirements
@@ -47,7 +52,26 @@ provide them. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 - Git
 
 The UI uses a local Vite development server; no database, AI key, or GPU is
-needed for the initial version.
+needed for PDF ingestion.
+
+## PDF ingestion limits and storage
+
+The defaults are **20 MB per upload** and **500 pages per PDF**. Configure
+`MAX_UPLOAD_SIZE_MB` and `MAX_PDF_PAGES` in `backend\.env`. The upload endpoint
+checks the extension, the PDF signature, the actual bytes read, and whether
+PyMuPDF can open the file; it does not trust the browser's content-type header.
+Password-protected and zero-page PDFs are rejected.
+
+Uploaded originals and page-wise extraction JSON are stored under
+`backend\data\documents` by default, using generated IDs rather than user
+filenames. Override the location with `DOCUMENT_STORAGE_DIR`. The folder is
+git-ignored. Storage is local and unencrypted for development; it has no
+authentication, retention/deletion workflow, multi-instance sharing, or
+automatic backup. Do not use it as a production document store.
+
+Pages with no selectable text are marked as requiring OCR. No OCR engine is
+installed or invoked, and empty pages cannot yet be distinguished reliably
+from scanned pages.
 
 ## Run locally
 
@@ -66,7 +90,8 @@ python -m uvicorn app.main:app --app-dir backend --env-file backend\.env --reloa
 
 The API is available at `http://127.0.0.1:8000`; its health endpoint is
 `http://127.0.0.1:8000/api/health`. Interactive API documentation is at
-`http://127.0.0.1:8000/docs`.
+`http://127.0.0.1:8000/docs`. PDF upload and document retrieval endpoints are
+listed there as well.
 
 ### Frontend
 
@@ -80,7 +105,8 @@ npm run dev
 ```
 
 Open the local URL printed by Vite. The frontend calls the backend health
-endpoint through the Vite development proxy.
+and document endpoints through the Vite development proxy. Select a PDF and
+choose **Upload and extract** to view its page-wise text.
 
 ## Run checks
 
@@ -93,7 +119,7 @@ npm run build
 ## Accuracy and privacy principles
 
 - Treat extracted PDF text as source content; do not silently rewrite it.
-- Retain page references and source order in future processing features.
+- Retain page references and PyMuPDF extraction order.
 - Keep generated explanations and memory aids separate from source material.
 - Make uncertain extraction visible for review.
 - Do not commit uploaded course documents, local environment files, or API

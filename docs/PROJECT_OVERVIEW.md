@@ -24,15 +24,28 @@ as an initial audience.
    do not require local large-model hardware.
 5. **Privacy by default:** never commit documents, credentials, or local data.
 
+## Implemented in the current phase
+
+- Upload a PDF with file-size, page-count, extension, signature, encryption,
+  and readability validation.
+- Extract selectable text page by page with PyMuPDF and retain page numbers,
+  page status, warnings, and PDF metadata.
+- Store the original PDF and extraction record locally without a database.
+- Read document metadata, individual extracted pages, and a detected outline
+  through the API and frontend.
+- Flag pages without selectable text as requiring OCR; no OCR is run.
+
+The implementation and current limits are documented in the
+[API design](API_DESIGN.md) and [system architecture](SYSTEM_ARCHITECTURE.md).
+
 ## Planned capabilities
 
-- PDF upload, page-aware extraction, structural preservation, and an OCR
-  provider interface.
-- Original-content reader with section navigation and text-to-speech.
+- OCR processing for pages marked as requiring OCR.
+- Expanded original-content reader with section navigation and text-to-speech.
 - Source-grounded teacher explanations, kept separate from extracted content.
 - Ordered heading extraction, mnemonics, memory maps, and recall practice.
 - Diagram and formula study tools that retain source labels and references.
 - Exam questions and answer feedback with citations to the source.
 
-The initial application is only a dashboard shell and API connectivity check.
-Those capabilities are roadmap items, not currently implemented functionality.
+OCR processing, speech, Gemini explanations, mnemonics, memory maps, formula
+and diagram practice, and exam answer evaluation are not implemented yet.

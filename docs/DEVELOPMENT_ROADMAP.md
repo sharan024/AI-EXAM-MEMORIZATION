@@ -5,27 +5,41 @@
 - Backend and frontend scaffolding, environment templates, and project
   documentation are in place.
 - The API health endpoint, local CORS configuration, frontend development
-  proxy, and responsive dashboard are implemented.
+  proxy, PDF ingestion API, document text reader, and responsive dashboard are
+  implemented.
 - Verified on Python 3.13.11 and Node.js 26.13.1: backend tests pass, the
-  frontend production build passes, the direct and proxied health checks
-  succeed, and the browser shows both connected and unavailable states.
-- `pip check` reports no broken requirements; the production frontend
-  dependency audit reports no vulnerabilities.
+  frontend production build passes, synthetic PDF uploads work through the
+  browser, and page navigation displays extracted source text.
+- `pip check` reports no broken requirements.
 - Outstanding: the test run emits a non-blocking Starlette deprecation warning
-  for its `TestClient` integration with `httpx`. No PDF or AI study features
-  are implemented yet.
+  for its `TestClient` integration with `httpx`. OCR and AI study features are
+  not implemented.
 
-## 1. Source-faithful PDF ingestion
+## 1. Source-faithful PDF ingestion (implemented)
 
-- Validate PDF uploads and impose size/page limits.
-- Extract text by page with PyMuPDF while retaining source order and metadata.
-- Identify headings conservatively; keep the raw extracted text available.
-- Define an OCR provider interface and surface confidence/uncertainty.
-- Add tests with synthetic, non-copyrighted sample documents.
+- Upload and validate PDFs using extension, signature, actual byte count,
+  readability, password, and page-count checks; limits are configurable.
+- Extract page-wise text with PyMuPDF, retaining page numbers, extraction
+  statuses, warnings, PDF metadata, and the original uploaded PDF.
+- Store originals and extraction records in git-ignored local storage.
+- Return embedded PDF outlines or clearly labeled, unconfirmed typographic
+  heading heuristics.
+- Flag pages without selectable text and define an OCR provider protocol.
+- Synthetic-PDF tests cover validation, extraction, persistence, metadata,
+  page/outline APIs, and OCR-required pages.
+
+### Remaining limitations
+
+- No OCR engine is installed or invoked; blank and scanned pages are not
+  distinguished.
+- PyMuPDF content order may differ from visual reading order for complex
+  layouts.
+- Local storage has no authentication, deletion/retention policy, encryption,
+  backup, or multi-instance coordination.
 
 ## 2. Reader and speech
 
-- Build page/section navigation and original-content reader.
+- Extend the implemented page-wise text reader with section navigation.
 - Add a replaceable speech service, beginning with an evaluated provider.
 - Track the currently spoken text segment for highlighting and navigation.
 
