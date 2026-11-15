@@ -158,6 +158,13 @@ class UploadResponse(DocumentMetadata):
     pass
 
 
+class DocumentDeletionResponse(BaseModel):
+    document_id: str
+    deleted: bool
+    deleted_files: int
+    deleted_at: datetime
+
+
 class PageExtractionResult(BaseModel):
     page_number: int
     extracted_text: str

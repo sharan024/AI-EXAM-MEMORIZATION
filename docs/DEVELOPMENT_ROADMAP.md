@@ -104,7 +104,7 @@
   supported, permissions, failed-write cleanup, and non-leaking API errors.
 - Documented that IDs do not authorize access, Windows ACLs are inherited,
   storage is unencrypted at the application layer, and authentication,
-  ownership, retention, backup, and multi-instance support are not implemented.
+  ownership, backup, and multi-instance support are not implemented.
 
 ### Remaining limitations
 
@@ -117,6 +117,35 @@
   the configured storage directory's ACL, which must be reviewed.
 - The store's update lock is process-local; concurrent multi-instance storage
   and distributed locking are not supported.
+
+## 1.4 Document deletion, retention, and lifecycle (implemented)
+
+- Added `DELETE /api/documents/{document_id}` with a tombstone written before
+  removal. Tombstoned documents are immediately unavailable; interrupted
+  deletion can be resumed by repeating the request or running lifecycle
+  cleanup.
+- Deletion removes the original PDF, extraction/OCR metadata, and all
+  ID-namespaced files/directories after validating paths and rejecting
+  symlinks. Partial failures preserve the tombstone.
+- Added `DOCUMENT_RETENTION_DAYS` (90-day default; `0` disables expiration),
+  based on upload timestamps and restricted to valid metadata/source pairs.
+  Cleanup is explicit and dry-run by default; there is no startup cleanup.
+- Added orphan diagnostics for missing PDFs/metadata, invalid records,
+  pending deletions, symlinks, stale temporary files, and unrecognized entries.
+  Only expired valid documents, prior tombstones, and generated regular
+  temporary files older than the grace period are cleanup candidates;
+  uncertain orphans remain report-only.
+- Added confirmed deletion in the reader, deletion loading/error/success states,
+  duplicate-request protection, and clearing the active reader after success.
+
+### Remaining limitations
+
+- The API still has no authentication or ownership enforcement and is suitable
+  only for controlled local development.
+- Deletion is a logical unlink, not guaranteed secure media erasure; snapshots
+  and backups may retain data, and there is no application recovery workflow.
+- Windows ACLs are inherited and must be reviewed by the operator. Cleanup is
+  local and process-based, without distributed coordination or backup.
 
 ## 2. Reader and speech
 
@@ -141,8 +170,9 @@
 ## 5. Persistence and deployment
 
 - Evaluate Supabase/PostgreSQL only when persistence requirements are defined.
-- Add authentication, retention/deletion policies, observability, and deployment
-  hardening before handling real student documents at scale.
+- Add authentication/ownership, backup, observability, scheduled lifecycle
+  execution, and production storage hardening before handling real student
+  documents at scale.
 
 ## Quality gates
 

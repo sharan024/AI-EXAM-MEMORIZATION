@@ -1,5 +1,6 @@
 import type {
   DocumentMetadata,
+  DocumentDeletionResult,
   DocumentOutline,
   NormalizedRegion,
   PageExtraction,
@@ -35,6 +36,15 @@ export function uploadDocument(file: File): Promise<DocumentMetadata> {
     method: "POST",
     body,
   });
+}
+
+export function deleteDocument(
+  documentId: string,
+): Promise<DocumentDeletionResult> {
+  return request<DocumentDeletionResult>(
+    `/documents/${encodeURIComponent(documentId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export function getDocumentPage(

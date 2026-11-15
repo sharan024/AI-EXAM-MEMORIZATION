@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
+  deleteDocument,
   getDocumentOutline,
   getDocumentPage,
   uploadDocument,
@@ -31,10 +32,28 @@ function DocumentWorkspace() {
   const [currentPage, setCurrentPage] = useState(1);
   const [isUploading, setIsUploading] = useState(false);
   const [isLoadingPage, setIsLoadingPage] = useState(false);
+  const [isConfirmingDeletion, setIsConfirmingDeletion] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [outlineError, setOutlineError] = useState<string | null>(null);
   const [inputKey, setInputKey] = useState(0);
+  const deleteRequestInProgress = useRef(false);
+  const deleteDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (!dialog) {
+      return;
+    }
+    if (isConfirmingDeletion && !dialog.open) {
+      dialog.showModal();
+    } else if (!isConfirmingDeletion && dialog.open) {
+      dialog.close();
+    }
+  }, [isConfirmingDeletion]);
 
   useEffect(() => {
     if (!document) {
@@ -96,11 +115,12 @@ function DocumentWorkspace() {
 
   async function handleUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedFile || isUploading) {
+    if (!selectedFile || isUploading || isDeleting) {
       return;
     }
 
     setError(null);
+    setStatusMessage(null);
     setIsUploading(true);
     try {
       const uploaded = await uploadDocument(selectedFile);
@@ -108,10 +128,42 @@ function DocumentWorkspace() {
       setCurrentPage(1);
       setSelectedFile(null);
       setInputKey((key) => key + 1);
+      setIsConfirmingDeletion(false);
     } catch (uploadError: unknown) {
       setError(getErrorMessage(uploadError));
     } finally {
       setIsUploading(false);
+    }
+  }
+
+  async function handleDeleteDocument() {
+    if (!document || isDeleting || deleteRequestInProgress.current) {
+      return;
+    }
+
+    deleteRequestInProgress.current = true;
+    setDeleteError(null);
+    setStatusMessage(null);
+    setIsDeleting(true);
+    try {
+      const result = await deleteDocument(document.document_id);
+      if (!result.deleted) {
+        throw new Error("The document was not deleted.");
+      }
+      setDocument(null);
+      setPage(null);
+      setOutline(null);
+      setCurrentPage(1);
+      setPageError(null);
+      setOutlineError(null);
+      setError(null);
+      setIsConfirmingDeletion(false);
+      setStatusMessage(`Deleted ${document.original_filename}.`);
+    } catch (deleteRequestError: unknown) {
+      setDeleteError(getErrorMessage(deleteRequestError));
+    } finally {
+      deleteRequestInProgress.current = false;
+      setIsDeleting(false);
     }
   }
 
@@ -151,14 +203,16 @@ function DocumentWorkspace() {
             onChange={(event) => {
               setSelectedFile(event.target.files?.[0] ?? null);
               setError(null);
+              setStatusMessage(null);
             }}
+            disabled={isDeleting}
           />
         </label>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button
             className="rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"
             type="submit"
-            disabled={!selectedFile || isUploading}
+            disabled={!selectedFile || isUploading || isDeleting}
           >
             {isUploading ? "Uploading and extracting…" : "Upload and extract"}
           </button>
@@ -173,6 +227,11 @@ function DocumentWorkspace() {
       {error && (
         <p className="mt-4 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
           {error}
+        </p>
+      )}
+      {statusMessage && (
+        <p className="mt-4 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900" role="status">
+          {statusMessage}
         </p>
       )}
 
@@ -193,12 +252,83 @@ function DocumentWorkspace() {
                   ` · ${document.pdf_metadata.title}`}
               </p>
             </div>
-            <span className="inline-flex w-fit rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
-              {document.processing_status === "completed"
-                ? "Extraction complete"
-                : "Complete with warnings"}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex w-fit rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800">
+                {document.processing_status === "completed"
+                  ? "Extraction complete"
+                  : "Complete with warnings"}
+              </span>
+              <button
+                className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-medium text-rose-800 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                type="button"
+                disabled={isDeleting}
+                onClick={() => {
+                  setDeleteError(null);
+                  setIsConfirmingDeletion(true);
+                }}
+              >
+                Delete document
+              </button>
+            </div>
           </div>
+
+          {isConfirmingDeletion && (
+            <dialog
+              ref={deleteDialogRef}
+              aria-labelledby="delete-document-title"
+              aria-describedby="delete-document-description"
+              className="w-full max-w-2xl rounded-xl border border-rose-200 bg-rose-50 p-5 text-left shadow-xl backdrop:bg-slate-950/30"
+              onCancel={(event) => {
+                if (isDeleting) {
+                  event.preventDefault();
+                  return;
+                }
+                setDeleteError(null);
+                setIsConfirmingDeletion(false);
+              }}
+            >
+              <h4 id="delete-document-title" className="font-semibold text-rose-950">
+                Delete this document?
+              </h4>
+              <p id="delete-document-description" className="mt-2 text-sm leading-6 text-rose-900">
+                This permanently removes the original PDF, extracted text, OCR
+                results, and associated files from local storage. This action
+                cannot be undone from the application.
+              </p>
+              {deleteError && (
+                <p className="mt-3 text-sm text-rose-800" role="alert">
+                  Could not delete the document: {deleteError}
+                </p>
+              )}
+              {isDeleting && (
+                <p className="mt-3 text-sm text-rose-800" role="status" aria-live="polite">
+                  Deleting document…
+                </p>
+              )}
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <button
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 disabled:opacity-50"
+                  type="button"
+                  disabled={isDeleting}
+                  autoFocus
+                  onClick={() => {
+                    setDeleteError(null);
+                    setIsConfirmingDeletion(false);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="rounded-lg bg-rose-800 px-3 py-2 text-sm font-semibold text-white hover:bg-rose-900 disabled:cursor-not-allowed disabled:opacity-50"
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => void handleDeleteDocument()}
+                >
+                  {isDeleting ? "Deleting…" : "Delete permanently"}
+                </button>
+              </div>
+            </dialog>
+          )}
 
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             <SummaryItem

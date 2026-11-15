@@ -713,6 +713,76 @@ def test_original_pdf_and_extraction_are_stored_locally(
     assert "Retained source text" in reloaded.pages[0].extracted_text
 
 
+def test_delete_endpoint_removes_document_and_blocks_later_retrieval(
+    client: TestClient,
+    tmp_path: Path,
+) -> None:
+    document_id = upload(client, make_pdf(["Delete endpoint fixture"])).json()[
+        "document_id"
+    ]
+
+    deleted = client.delete(f"/api/documents/{document_id}")
+    metadata = client.get(f"/api/documents/{document_id}")
+    page = client.get(f"/api/documents/{document_id}/pages/1")
+    repeated = client.delete(f"/api/documents/{document_id}")
+
+    assert deleted.status_code == 200
+    assert deleted.json()["document_id"] == document_id
+    assert deleted.json()["deleted"] is True
+    assert deleted.json()["deleted_files"] == 2
+    assert deleted.json()["deleted_at"]
+    assert not (tmp_path / f"{document_id}.pdf").exists()
+    assert not (tmp_path / f"{document_id}.json").exists()
+    assert metadata.status_code == 404
+    assert page.status_code == 404
+    assert repeated.status_code == 404
+
+
+def test_delete_endpoint_returns_404_for_missing_document(client: TestClient) -> None:
+    response = client.delete("/api/documents/00000000000000000000000000000000")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Document not found."
+
+
+def test_delete_failure_keeps_document_unavailable_until_retry(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    document_id = upload(client, make_pdf(["Interrupted deletion"])).json()[
+        "document_id"
+    ]
+    original_remove = document_routes.LocalDocumentStore._remove_path
+    calls = 0
+
+    def fail_second_remove(store, path: Path) -> int:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("private filesystem detail")
+        return original_remove(store, path)
+
+    monkeypatch.setattr(
+        document_routes.LocalDocumentStore,
+        "_remove_path",
+        fail_second_remove,
+    )
+    failed_delete = client.delete(f"/api/documents/{document_id}")
+    inaccessible = client.get(f"/api/documents/{document_id}")
+    monkeypatch.setattr(
+        document_routes.LocalDocumentStore,
+        "_remove_path",
+        original_remove,
+    )
+    retry = client.delete(f"/api/documents/{document_id}")
+
+    assert failed_delete.status_code == 500
+    assert failed_delete.json()["detail"] == "The document could not be deleted safely."
+    assert "private filesystem detail" not in failed_delete.text
+    assert inaccessible.status_code == 404
+    assert retry.status_code == 200
+
+
 def test_document_metadata_endpoint_returns_stored_metadata(
     client: TestClient,
 ) -> None:

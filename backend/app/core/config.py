@@ -46,6 +46,13 @@ def _read_positive_int(name: str, default: int) -> int:
     return value
 
 
+def _read_non_negative_int(name: str, default: int) -> int:
+    value = int(os.getenv(name, str(default)))
+    if value < 0:
+        raise ValueError(f"{name} must be a non-negative integer.")
+    return value
+
+
 def _read_bool(name: str, default: bool) -> bool:
     value = os.getenv(name)
     if value is None:
@@ -73,6 +80,7 @@ class Settings:
     max_upload_size_mb: int
     max_pdf_pages: int
     document_storage_dir: Path
+    document_retention_days: int
     ocr_enabled: bool
     tesseract_cmd: str
     ocr_language: str
@@ -105,6 +113,7 @@ settings = Settings(
             str(Path(__file__).resolve().parents[2] / "data" / "documents"),
         )
     ),
+    document_retention_days=_read_non_negative_int("DOCUMENT_RETENTION_DAYS", 90),
     ocr_enabled=_read_bool("OCR_ENABLED", True),
     tesseract_cmd=os.getenv("TESSERACT_CMD", "tesseract").strip(),
     ocr_language=os.getenv("OCR_LANGUAGE", "eng").strip(),

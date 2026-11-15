@@ -21,9 +21,12 @@ AI-generated study aids.
 - A page preview with interactive, user-selected region OCR. Region results and
   confidence warnings are stored separately from source text and full-page OCR.
 - Document metadata, page, and outline endpoints.
+- Permanent document deletion with tombstone-based interruption handling.
+- Configurable retention and storage diagnostics through an explicit,
+  dry-run-by-default cleanup command.
 - A React PDF upload and reader with document summary, page navigation,
-  OCR/extraction status, detected headings, layout details, and region
-  selection.
+  OCR/extraction status, detected headings, layout details, region selection,
+  and confirmed deletion of the active document.
 - Responsive dashboard, backend connection state, and Vite `/api` proxy.
 
 ### Verified
@@ -50,10 +53,9 @@ correct recognition. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 
 ### Outstanding
 
-- Local document storage has no authentication, retention policy, or delete
-  endpoint; documents remain on disk until manually removed. A document ID is
-  not authorization: any client that can reach the API and obtain an ID can
-  access that document.
+- Local document storage has no authentication or ownership enforcement. A
+  document ID is not authorization: any client that can reach the API and
+  obtain an ID can access that document.
 - Layout, table, image, and diagram detection is heuristic. Complex columns,
   sidebars, overlapping content, formulas, and scan regions can still require
   manual review; no table reconstruction or diagram interpretation is claimed.
@@ -106,12 +108,50 @@ are not retained as image files. The upload is explicitly closed after
 processing.
 
 Storage remains local and unencrypted at the application layer, with no
-authentication, ownership enforcement, retention/deletion workflow,
-multi-instance coordination, or automatic backup. Document IDs are locators,
-not access controls. Use BitLocker for a Windows development device and
-encrypted storage with managed key management in deployment; do not put
-encryption keys in Git or ordinary `.env` files. Do not use this local store as
-a production document store.
+authentication, ownership enforcement, multi-instance coordination, or
+automatic backup. Deletion is a logical filesystem unlink, not guaranteed
+secure media erasure; snapshots and backups may retain copies. Document IDs
+are locators, not access controls. This API is suitable only for controlled
+local development until authentication and ownership checks are implemented.
+Use BitLocker for a Windows development device and encrypted storage with
+managed key management in deployment; do not put encryption keys in Git or
+ordinary `.env` files. Do not use this local store as a production document
+store.
+
+### Document deletion and retention
+
+The document reader's **Delete document** action requires confirmation and
+removes the original PDF, extraction/OCR JSON, and ID-scoped associated files.
+The API uses a deletion marker so retrieval stops immediately if a deletion is
+interrupted; a later delete or explicit cleanup run can resume it. Deletion
+cannot be restored from the application.
+
+`DOCUMENT_RETENTION_DAYS` defaults to **90**; `0` disables expiration cleanup.
+Retention uses the document's upload timestamp and only deletes records with
+valid metadata and a matching original PDF. No cleanup runs at application
+startup. The explicit command is dry-run by default:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m app.services.pdf_processing.lifecycle
+.\.venv\Scripts\python.exe -m app.services.pdf_processing.lifecycle --execute
+```
+
+`--execute` deletes expired documents, resumes tombstoned deletions, and
+removes only generated regular temporary files older than 24 hours. Adjust the
+temporary-file threshold with `--orphan-grace-hours`; use
+`--retention-days 0` to disable expiration for a run. The command reports
+missing PDFs/metadata, corrupt records, symlinks, pending deletions, and
+unrecognized entries. Uncertain orphans are report-only and must be reviewed
+manually. CLI configuration comes from the process environment; set
+`DOCUMENT_STORAGE_DIR` there if it differs from the default or the API's
+environment.
+
+For deployment, schedule this command under a dedicated service account and
+review dry-run output before enabling `--execute`. Configure the retention
+period explicitly and use a private storage directory with appropriate ACLs.
+Authentication and ownership checks remain prerequisites before serving
+multiple users.
 
 Pages with no selectable text are rendered at 300 DPI and sent to Tesseract
 when OCR is enabled. Install Tesseract 5 with the `eng` and `osd` trained data

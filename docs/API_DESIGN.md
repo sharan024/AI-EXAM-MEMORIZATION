@@ -90,6 +90,28 @@ password-protected or zero-page PDF.
 Returns stored document metadata and processing status, without page text.
 Unknown IDs return `404`.
 
+### `DELETE /api/documents/{document_id}`
+
+Permanently deletes the document's original PDF, extraction/OCR JSON, and
+ID-scoped associated files. The response is `200 OK`:
+
+```json
+{
+  "document_id": "4b9d1c9b256a4c35920daf7f72175b06",
+  "deleted": true,
+  "deleted_files": 2,
+  "deleted_at": "2026-11-15T10:00:00Z"
+}
+```
+
+`deleted_files` counts removed files, including files nested under a
+document-scoped asset directory; directories and the internal deletion marker
+are not counted. Unknown or invalid IDs return `404`. A deletion marker is
+created before removing data. If a failure interrupts deletion, the marker
+keeps the document unavailable and a repeated `DELETE` or explicit lifecycle
+cleanup can resume deletion. A symlink or path escaping the configured storage
+root causes a generic `500` and is not followed.
+
 ### `GET /api/documents/{document_id}/pages/{page_number}`
 
 Returns one-based page number, original extracted text, extraction status,
@@ -241,8 +263,9 @@ Example response:
 The API stores the original PDF and extracted document JSON in
 `backend/data/documents` by default; `DOCUMENT_STORAGE_DIR` can override it.
 Storage filenames use generated IDs, and this directory is git-ignored. There
-is no database, authentication, delete/retention endpoint, or multi-instance
-coordination. Files persist until manually removed. Pages without selectable
+is no database, authentication, ownership enforcement, or multi-instance
+coordination. Files persist until deleted through the API or explicit local
+cleanup. Pages without selectable
 text are rendered at `OCR_RENDER_DPI` (default 300) and processed with a local
 Tesseract executable when `OCR_ENABLED=true` (default). `TESSERACT_CMD` selects
 the executable, `OCR_LANGUAGE` selects trained data (default `eng`),
@@ -270,8 +293,20 @@ Storage security controls and limitations:
   deployment. Keys must not be stored in source control or an ordinary `.env`.
 - There is no authentication or ownership enforcement. A document ID is a
   locator, not authorization: any client that can reach the API and obtain an
-  ID can retrieve that document. Files have no delete/retention workflow or
-  multi-instance coordination.
+  ID can retrieve that document. The API remains suitable only for controlled
+  local development until authentication and ownership checks are implemented.
+- `DOCUMENT_RETENTION_DAYS` defaults to 90; `0` disables expiration. Retention
+  uses upload timestamps and deletes only records with valid metadata and
+  matching PDFs. Cleanup is never run at startup.
+- Run `python -m app.services.pdf_processing.lifecycle` from `backend` for a
+  dry-run report. Add `--execute` to delete expired documents, resume
+  tombstoned deletions, and remove only generated regular temporary files older
+  than the 24-hour default grace period. Missing/corrupt document pairs,
+  symlinks, and unrecognized entries are reported but not automatically
+  removed. Configure a deployment scheduler to invoke the command explicitly.
+- Deletion is a logical unlink, not guaranteed secure media erasure. Files may
+  remain in filesystem snapshots or backups; the local store has no backup or
+  recovery workflow.
 - Page previews and OCR crops are kept in memory and sent to Tesseract via
   stdin; uploads are explicitly closed after processing.
 

@@ -137,6 +137,13 @@ export interface DocumentMetadata {
   warnings: ExtractionWarning[];
 }
 
+export interface DocumentDeletionResult {
+  document_id: string;
+  deleted: boolean;
+  deleted_files: number;
+  deleted_at: string;
+}
+
 export interface PageExtraction {
   page_number: number;
   extracted_text: string;

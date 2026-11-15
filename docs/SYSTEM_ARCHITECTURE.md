@@ -167,16 +167,37 @@ crops are in-memory; Tesseract receives image bytes over stdin. Upload files
 are explicitly closed after processing.
 
 This local development store is unencrypted at the application layer and has
-no authentication, document ownership enforcement, deletion/retention
-workflow, backup, or multi-instance coordination. Document IDs are locators,
-not authorization: any client able to reach the API and obtain an ID can
-retrieve the document. The storage service remains separate from PDF
-processing, so future authenticated ownership checks can be added at the API
-and storage boundary without changing extraction. Application-layer encryption
-is deferred until key storage, rotation, and recovery are defined; use
-BitLocker locally and managed encrypted storage/KMS-based envelope encryption
-for deployment. Supabase/PostgreSQL can be evaluated when ownership,
-persistence, or multi-device sync is required.
+with no authentication, document ownership enforcement, backup, or
+multi-instance coordination. Document IDs are locators, not authorization: any
+client able to reach the API and obtain an ID can retrieve the document. The
+API is suitable only for controlled local development until authentication and
+ownership checks are added. The storage service remains separate from PDF
+processing, so ownership checks can be added without changing extraction.
+
+`DELETE /api/documents/{id}` creates a tombstone before removing the source
+PDF, extraction/OCR JSON, and other entries in the document ID namespace. The
+store rejects symlinks, validates every associated path beneath the storage
+root, and recursively checks document-scoped asset directories without
+following links. Retrieval treats a tombstoned document as unavailable.
+Interrupted deletions leave a tombstone; another delete request or the
+explicit lifecycle command can resume removal. Logical unlink does not
+guarantee physical erasure or removal from snapshots/backups, and there is no
+application recovery workflow.
+
+`DOCUMENT_RETENTION_DAYS` defaults to 90; `0` disables expiration. Retention
+is based on upload timestamps and only removes complete documents whose
+metadata and source-PDF size validate. Cleanup does not run at startup.
+`python -m app.services.pdf_processing.lifecycle` is a dry-run by default;
+`--execute` applies retention, resumes pending deletions, and removes only
+generated regular temporary files older than the configured grace period.
+Missing or corrupt pairs and unrecognized files are diagnostics only and
+require manual review. Deployment should schedule cleanup explicitly under a
+dedicated service account.
+
+Application-layer encryption is deferred until key storage, rotation, and
+recovery are defined; use BitLocker locally and managed encrypted
+storage/KMS-based envelope encryption for deployment. Supabase/PostgreSQL can
+be evaluated when ownership, persistence, or multi-device sync is required.
 
 Gemini and text-to-speech remain planned provider integrations. Tesseract is
 the current OCR provider; the protocol allows a different engine to be added

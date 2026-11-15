@@ -1,8 +1,11 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.schemas.documents import (
+    DocumentDeletionResponse,
     DocumentMetadata,
     DocumentOutline,
     DocumentRecord,
@@ -76,6 +79,28 @@ async def upload_document(file: UploadFile = File(...)) -> UploadResponse:
 @router.get("/{document_id}", response_model=DocumentMetadata)
 def get_document(document_id: str) -> DocumentMetadata:
     return _get_document(document_id).metadata
+
+
+@router.delete(
+    "/{document_id}",
+    response_model=DocumentDeletionResponse,
+)
+def delete_document(document_id: str) -> DocumentDeletionResponse:
+    try:
+        deleted_files = _store().delete(document_id)
+    except DocumentStoreError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="The document could not be deleted safely.",
+        ) from exc
+    if deleted_files is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return DocumentDeletionResponse(
+        document_id=document_id,
+        deleted=True,
+        deleted_files=deleted_files,
+        deleted_at=datetime.now(timezone.utc),
+    )
 
 
 @router.get(

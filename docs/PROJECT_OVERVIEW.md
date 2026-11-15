@@ -43,9 +43,19 @@ as an initial audience.
   through the API and frontend.
 - Display source text, full-page OCR, and selected-region OCR distinctly; mark
   uncertain extraction and OCR for review.
+- Delete the active document with confirmation; remove source, extraction/OCR
+  data, and ID-scoped files using a recoverable-in-progress tombstone.
+- Configure a 90-day local retention period and inspect/clean storage with an
+  explicit dry-run-by-default command. Expired complete records and old
+  generated temporary files are eligible; uncertain orphans are report-only.
 
 The implementation and current limits are documented in the
 [API design](API_DESIGN.md) and [system architecture](SYSTEM_ARCHITECTURE.md).
+
+The local API has no authentication or ownership checks. Document IDs do not
+authorize access, so the application is suitable only for controlled local
+development until those controls are implemented. Deletion is a logical
+filesystem unlink, not guaranteed physical erasure or backup removal.
 
 ## Planned capabilities
 
