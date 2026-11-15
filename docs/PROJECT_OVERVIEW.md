@@ -1,0 +1,38 @@
+# Project overview
+
+## Purpose
+
+AI Exam Memorization Assistant is intended to help engineering and university
+students study from their own academic PDFs. It should support understanding,
+listening, memorization, revision, and answer practice without silently
+changing the source.
+
+## Intended users
+
+Engineering students and university examination candidates, with VTU students
+as an initial audience.
+
+## Product principles
+
+1. **Source fidelity:** preserve original wording, order, technical terms,
+   formulas, labels, and page references.
+2. **Clear provenance:** show whether content came from the PDF or was generated
+   as a study aid; link generated explanations to source pages/passages.
+3. **Visible uncertainty:** flag OCR and extraction uncertainty instead of
+   presenting guesses as facts.
+4. **Incremental assistance:** use cloud AI services for generative features;
+   do not require local large-model hardware.
+5. **Privacy by default:** never commit documents, credentials, or local data.
+
+## Planned capabilities
+
+- PDF upload, page-aware extraction, structural preservation, and an OCR
+  provider interface.
+- Original-content reader with section navigation and text-to-speech.
+- Source-grounded teacher explanations, kept separate from extracted content.
+- Ordered heading extraction, mnemonics, memory maps, and recall practice.
+- Diagram and formula study tools that retain source labels and references.
+- Exam questions and answer feedback with citations to the source.
+
+The initial application is only a dashboard shell and API connectivity check.
+Those capabilities are roadmap items, not currently implemented functionality.
