@@ -51,7 +51,9 @@ correct recognition. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 ### Outstanding
 
 - Local document storage has no authentication, retention policy, or delete
-  endpoint; documents remain on disk until manually removed.
+  endpoint; documents remain on disk until manually removed. A document ID is
+  not authorization: any client that can reach the API and obtain an ID can
+  access that document.
 - Layout, table, image, and diagram detection is heuristic. Complex columns,
   sidebars, overlapping content, formulas, and scan regions can still require
   manual review; no table reconstruction or diagram interpretation is claimed.
@@ -87,10 +89,29 @@ Uploaded originals and page-wise extraction JSON are stored under
 `backend\data\documents` by default, using generated IDs rather than user
 filenames. The JSON keeps original `extracted_text` separate from
 Tesseract-generated `ocr_text`. Override the location with
-`DOCUMENT_STORAGE_DIR`. The folder is git-ignored. Storage is local and
-unencrypted for development; it has no authentication, retention/deletion
-workflow, multi-instance sharing, or automatic backup. Do not use it as a
-production document store.
+`DOCUMENT_STORAGE_DIR`; the configured directory must be outside the frontend
+tree and, if inside the repository, must be under the git-ignored
+`backend\data` or `uploads` directory. The store resolves and checks each
+ID-derived path, rejects symlinked document files, and checks stored document
+IDs, page references, and source-file size before returning data. Writes use
+temporary files and atomic replacement with cleanup on failure.
+
+On POSIX systems the store restricts its directory to mode `0700` and files to
+`0600`. On Windows, Python's standard-library permission bits do not establish
+private NTFS ACLs; files inherit ACLs from the storage directory. Keep the
+directory under a private user profile and verify its Windows ACLs. Temporary
+PDF/JSON write files are cleaned up after success and failure. Page previews
+and OCR crops are rendered in memory and passed to Tesseract over stdin; they
+are not retained as image files. The upload is explicitly closed after
+processing.
+
+Storage remains local and unencrypted at the application layer, with no
+authentication, ownership enforcement, retention/deletion workflow,
+multi-instance coordination, or automatic backup. Document IDs are locators,
+not access controls. Use BitLocker for a Windows development device and
+encrypted storage with managed key management in deployment; do not put
+encryption keys in Git or ordinary `.env` files. Do not use this local store as
+a production document store.
 
 Pages with no selectable text are rendered at 300 DPI and sent to Tesseract
 when OCR is enabled. Install Tesseract 5 with the `eng` and `osd` trained data

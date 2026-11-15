@@ -2,9 +2,41 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_FRONTEND_ROOT = _PROJECT_ROOT / "frontend"
+_REPOSITORY_STORAGE_ROOTS = (
+    _PROJECT_ROOT / "backend" / "data",
+    _PROJECT_ROOT / "uploads",
+)
+
 
 def _read_origins(value: str) -> list[str]:
     return [origin.strip() for origin in value.split(",") if origin.strip()]
+
+
+def _is_within(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def validate_document_storage_dir(path: Path | str) -> Path:
+    resolved = Path(path).expanduser().resolve()
+    frontend_root = _FRONTEND_ROOT.resolve()
+    if _is_within(resolved, frontend_root):
+        raise ValueError("DOCUMENT_STORAGE_DIR must be outside the frontend directory.")
+
+    repository_root = _PROJECT_ROOT.resolve()
+    if _is_within(resolved, repository_root) and not any(
+        _is_within(resolved, allowed_root.resolve())
+        for allowed_root in _REPOSITORY_STORAGE_ROOTS
+    ):
+        raise ValueError(
+            "DOCUMENT_STORAGE_DIR inside the repository must use an ignored data directory."
+        )
+    return resolved
 
 
 def _read_positive_int(name: str, default: int) -> int:
@@ -67,12 +99,12 @@ settings = Settings(
     ),
     max_upload_size_mb=_read_positive_int("MAX_UPLOAD_SIZE_MB", 20),
     max_pdf_pages=_read_positive_int("MAX_PDF_PAGES", 500),
-    document_storage_dir=Path(
+    document_storage_dir=validate_document_storage_dir(
         os.getenv(
             "DOCUMENT_STORAGE_DIR",
             str(Path(__file__).resolve().parents[2] / "data" / "documents"),
         )
-    ).expanduser().resolve(),
+    ),
     ocr_enabled=_read_bool("OCR_ENABLED", True),
     tesseract_cmd=os.getenv("TESSERACT_CMD", "tesseract").strip(),
     ocr_language=os.getenv("OCR_LANGUAGE", "eng").strip(),

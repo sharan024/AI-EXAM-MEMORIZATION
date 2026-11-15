@@ -1,6 +1,7 @@
 import shutil
 import subprocess
 from dataclasses import replace
+from pathlib import Path
 
 import pymupdf
 import pytest
@@ -722,6 +723,21 @@ def test_document_metadata_endpoint_returns_stored_metadata(
     assert response.status_code == 200
     assert response.json()["document_id"] == uploaded["document_id"]
     assert response.json()["page_summary"]["total_pages"] == 1
+
+
+def test_corrupt_storage_returns_generic_error_without_paths(
+    client: TestClient,
+    tmp_path: Path,
+) -> None:
+    document_id = upload(client, make_pdf(["Safe error response"])).json()["document_id"]
+    record_path = tmp_path / f"{document_id}.json"
+    record_path.write_text("{", encoding="utf-8")
+
+    response = client.get(f"/api/documents/{document_id}")
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Stored document data could not be read."
+    assert str(tmp_path) not in response.text
 
 
 def test_filename_path_is_not_used_for_storage_or_returned(client: TestClient) -> None:

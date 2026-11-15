@@ -149,11 +149,34 @@ reading order for every PDF.
 The initial version has no database. Original PDFs and extracted JSON records
 are stored under `backend/data/documents` by default (`DOCUMENT_STORAGE_DIR`
 can override this); generated UUIDs, not filenames, determine storage paths.
-Files are git-ignored. This local development store is unencrypted and has no
-authentication, deletion/retention workflow, backup, or multi-instance
-coordination. Production storage requires an explicit privacy and access-control
-design. Supabase/PostgreSQL can be evaluated when ownership, persistence, or
-multi-device sync is required.
+The configured root must not be within the frontend tree. A path inside the
+repository is allowed only beneath the git-ignored `backend/data` or `uploads`
+directories; external paths are also supported. Each document path is
+canonicalized and checked against the root, symlinked document files are
+rejected, and a stored record's IDs, page numbering, and page count are checked
+before use. The original PDF is read only after its companion JSON validates,
+and its byte count must match the stored metadata.
+
+Writes use generated temporary names in the storage root and atomic
+replacement. Failed writes clean up temporary and partially committed files.
+The root and retained files are restricted to `0700` and `0600` on POSIX.
+Windows standard-library permission bits do not set private NTFS ACLs, so
+storage inherits the parent directory's ACL; a private user-profile directory
+and verified ACLs are required for local privacy. PDF page previews and OCR
+crops are in-memory; Tesseract receives image bytes over stdin. Upload files
+are explicitly closed after processing.
+
+This local development store is unencrypted at the application layer and has
+no authentication, document ownership enforcement, deletion/retention
+workflow, backup, or multi-instance coordination. Document IDs are locators,
+not authorization: any client able to reach the API and obtain an ID can
+retrieve the document. The storage service remains separate from PDF
+processing, so future authenticated ownership checks can be added at the API
+and storage boundary without changing extraction. Application-layer encryption
+is deferred until key storage, rotation, and recovery are defined; use
+BitLocker locally and managed encrypted storage/KMS-based envelope encryption
+for deployment. Supabase/PostgreSQL can be evaluated when ownership,
+persistence, or multi-device sync is required.
 
 Gemini and text-to-speech remain planned provider integrations. Tesseract is
 the current OCR provider; the protocol allows a different engine to be added

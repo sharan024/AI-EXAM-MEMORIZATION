@@ -253,6 +253,28 @@ detection uses Tesseract `osd` data. OCR requires no GPU or additional Python
 OCR package. If the executable is unavailable or fails, the upload is retained
 and the page receives an explicit OCR failure status and warning.
 
+Storage security controls and limitations:
+
+- The configured root is rejected if it is in the frontend tree or in an
+  unignored repository directory. Repository-local storage is limited to the
+  git-ignored `backend/data` and `uploads` directories.
+- Generated ID paths are resolved and checked beneath the storage root;
+  document-file symlinks are rejected. The companion JSON, IDs, page numbering
+  and count, and source-PDF byte size are checked before source access.
+- Temporary write files are cleaned up on success and failure. POSIX storage
+  uses directory mode `0700` and file mode `0600`. On Windows, standard-library
+  permission bits do not set private NTFS ACLs, so files inherit the storage
+  directory ACL; operators must verify it.
+- The store is unencrypted at the application layer. Use BitLocker for local
+  development and managed encrypted storage/KMS-based envelope encryption in
+  deployment. Keys must not be stored in source control or an ordinary `.env`.
+- There is no authentication or ownership enforcement. A document ID is a
+  locator, not authorization: any client that can reach the API and obtain an
+  ID can retrieve that document. Files have no delete/retention workflow or
+  multi-instance coordination.
+- Page previews and OCR crops are kept in memory and sent to Tesseract via
+  stdin; uploads are explicitly closed after processing.
+
 Only pages with no selectable text are sent to OCR automatically. Embedded
 image metadata and candidate flags help the user inspect them; the frontend
 provides an explicit region-selection flow for text in such images. Tesseract

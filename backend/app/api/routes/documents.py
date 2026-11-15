@@ -57,8 +57,8 @@ def _get_source_pdf(document_id: str) -> bytes:
 
 @router.post("", response_model=UploadResponse, status_code=201)
 async def upload_document(file: UploadFile = File(...)) -> UploadResponse:
-    content = await file.read(settings.max_upload_size_bytes + 1)
     try:
+        content = await file.read(settings.max_upload_size_bytes + 1)
         record = await run_in_threadpool(process_pdf, file.filename or "", content)
         _store().save(record, content)
     except PDFInputError as exc:
@@ -67,6 +67,8 @@ async def upload_document(file: UploadFile = File(...)) -> UploadResponse:
         raise HTTPException(
             status_code=500, detail="The processed document could not be stored."
         ) from exc
+    finally:
+        await file.close()
 
     return UploadResponse(**record.metadata.model_dump())
 

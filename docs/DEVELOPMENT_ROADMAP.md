@@ -35,8 +35,8 @@
 - OCR is covered in Phase 1.1 below.
 - PyMuPDF content order may differ from visual reading order for complex
   layouts.
-- Local storage has no authentication, deletion/retention policy, encryption,
-  backup, or multi-instance coordination.
+- Local storage has no authentication, deletion/retention policy,
+  application-layer encryption, backup, or multi-instance coordination.
 
 ## 1.1 OCR for scanned pages (implemented)
 
@@ -89,6 +89,34 @@
   superscripts, labels, and low-resolution images.
 - Upload and region processing remain synchronous from the client perspective;
   the application has no background job system.
+
+## 1.3 Secure local document storage (implemented)
+
+- Restricted configured storage roots to paths outside the frontend tree and,
+  when inside the repository, to git-ignored data directories.
+- Validated generated document paths, rejected symlinked document files, and
+  checked stored IDs, page numbering/count, and source-PDF size before access.
+- Applied POSIX `0700` directory and `0600` file permissions, retained
+  temporary-file atomic writes with cleanup on failure, and explicitly closed
+  upload files after processing.
+- Added synthetic storage tests for traversal, root restrictions, metadata
+  corruption/mismatch, missing and altered source files, symlinks where
+  supported, permissions, failed-write cleanup, and non-leaking API errors.
+- Documented that IDs do not authorize access, Windows ACLs are inherited,
+  storage is unencrypted at the application layer, and authentication,
+  ownership, retention, backup, and multi-instance support are not implemented.
+
+### Remaining limitations
+
+- The API has no authentication or ownership enforcement; a client that can
+  reach it and obtain a document ID can access that document.
+- Application-layer encryption is deferred until key management, rotation,
+  and recovery are defined. Use BitLocker locally and managed encrypted
+  storage/KMS-based encryption in deployment.
+- Windows permission bits do not configure private NTFS ACLs. Files inherit
+  the configured storage directory's ACL, which must be reviewed.
+- The store's update lock is process-local; concurrent multi-instance storage
+  and distributed locking are not supported.
 
 ## 2. Reader and speech
 
