@@ -92,16 +92,24 @@ Changing the active version affects new payloads; keep previous keys available
 until all data and backups using them are retired. Loss of a DPAPI key makes
 its payloads unrecoverable; copying protected key files to another Windows
 user or machine is not a recovery strategy. Production refuses DPAPI; managed
-KMS integration is not implemented. These primitives are not connected to
-session rows and do not implement authentication, token workflows, or HTTP
-CSRF handling.
+KMS integration is not implemented.
+
+The internal `app.services.session_refresh_tokens` service stores Supabase
+refresh tokens only as AES-GCM ciphertext, nonce, and key version in the
+existing `app.app_sessions` columns. AAD binds encrypted values to the
+`supabase-refresh-token` purpose, session UUID, user UUID, and key version.
+Reads require an active session and fail closed for missing fields, invalid
+authentication tags, or unavailable key versions. The service encrypts before
+opening write transactions and closes read sessions before key lookup and
+decryption. It does not expose an API or implement authentication, token
+rotation, cookies, or HTTP CSRF handling.
 
 ### Planned, not implemented
 
 Authentication endpoints and actual session handling have not been
-implemented; the profile and session tables are not yet used by the API. The
-session resolver and integration of refresh-token encryption with session
-storage, document ownership enforcement, and RLS remain future work. Gemini
+implemented; the profile and session tables are not exposed through the API.
+The session resolver, Supabase Auth integration, refresh-token rotation,
+document ownership enforcement, and RLS remain future work. Gemini
 explanations, audio, memorization tools, and exam practice also remain future
 work. Automatic full-page OCR is limited to pages with no selectable text;
 selected-region OCR is available separately. Neither guarantees correct

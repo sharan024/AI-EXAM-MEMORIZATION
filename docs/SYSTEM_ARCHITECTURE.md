@@ -36,10 +36,10 @@ Supabase Auth owns user identity and credentials. Alembic manages the private
 application schema; `app.user_profiles` stores application profile data and
 references `auth.users(id)`. `app.app_sessions` defines storage for opaque
 browser-session metadata and encrypted refresh-token fields. The schema is not
-exposed through the Supabase Data API. Current routes do not use either table:
-authentication endpoints and session handling are not implemented. The
-session resolver, integration of cryptographic services with refresh-token
-storage, document ownership, and RLS remain future work.
+exposed through the Supabase Data API. An internal service uses the session
+table for encrypted refresh-token storage; authentication endpoints and
+session resolution are not implemented. Document ownership and RLS remain
+future work.
 
 ### Cryptographic foundation (Phase 1.6 Step C4)
 
@@ -63,9 +63,29 @@ available to decrypt or verify until safely retired.
 
 The managed KMS provider is intentionally not implemented. Production
 configuration rejects DPAPI and the crypto provider factory fails closed
-until an approved managed provider is available. Key provisioning and
-rotation are not connected to database session records; no authentication
-workflow, HTTP CSRF mechanism, or automatic re-encryption is implemented.
+until an approved managed provider is available. No authentication workflow,
+HTTP CSRF mechanism, automatic re-encryption, or key rotation workflow is
+implemented.
+
+### Session refresh-token storage (Phase 1.6 Step C5)
+
+`app.services.session_refresh_tokens.SessionRefreshTokenService` stores
+refresh tokens only for active sessions. It uses the existing AES-256-GCM
+service and maps the resulting encrypted bytes, 12-byte nonce, and key-version
+identifier to `refresh_token_ciphertext`, `refresh_token_nonce`, and
+`encryption_key_version`. It does not add schema or expose an API.
+
+Encryption AAD binds each token to the fixed
+`supabase-refresh-token` purpose, application session UUID, user UUID, and
+encryption key version. Reads copy encrypted fields in a short database read,
+close that session, and then perform key lookup and decryption. Writes encrypt
+before opening a short transaction, and database updates replace all three
+fields atomically. Clear operations set all three fields to `NULL`. Missing or
+inconsistent fields, inactive sessions, authentication failures, and missing
+key versions fail closed; plaintext refresh tokens are not logged or persisted.
+
+This service does not implement login, cookies, session resolution, Supabase
+Auth calls, refresh rotation, revocation workflows, or API endpoints.
 
 ## PDF ingestion flow
 

@@ -4,6 +4,7 @@ import hmac
 import json
 import re
 import secrets
+from dataclasses import dataclass
 from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
@@ -21,6 +22,13 @@ _AES_NONCE_BYTES = 12
 _AES_TAG_BYTES = 16
 _ENCRYPTED_PAYLOAD_PREFIX = "SWAE1"
 _CSRF_PAYLOAD_PREFIX = "SWCS1"
+
+
+@dataclass(frozen=True)
+class EncryptedComponents:
+    ciphertext: bytes
+    nonce: bytes
+    key_version: str
 
 
 class InvalidEncryptedPayload(ValueError):
@@ -89,20 +97,36 @@ class AES256GCMService:
         session_id: UUID,
         user_id: UUID,
     ) -> str:
+        encrypted = self.encrypt_components(
+            plaintext,
+            purpose=purpose,
+            session_id=session_id,
+            user_id=user_id,
+        )
+        return ".".join(
+            (
+                _ENCRYPTED_PAYLOAD_PREFIX,
+                encrypted.key_version,
+                _encode(encrypted.nonce),
+                _encode(encrypted.ciphertext),
+            )
+        )
+
+    def encrypt_components(
+        self,
+        plaintext: bytes,
+        *,
+        purpose: str,
+        session_id: UUID,
+        user_id: UUID,
+    ) -> EncryptedComponents:
         version = self._active_key_version
         key = self._key_provider.get_key(KeyPurpose.SESSION_ENCRYPTION, version)
         _validate_key(key, KeyPurpose.SESSION_ENCRYPTION)
         nonce = secrets.token_bytes(_AES_NONCE_BYTES)
         aad = _associated_data(purpose, session_id, user_id, version)
         encrypted = AESGCM(key).encrypt(nonce, plaintext, aad)
-        return ".".join(
-            (
-                _ENCRYPTED_PAYLOAD_PREFIX,
-                version,
-                _encode(nonce),
-                _encode(encrypted),
-            )
-        )
+        return EncryptedComponents(encrypted, nonce, version)
 
     def decrypt(
         self,
@@ -119,16 +143,44 @@ class AES256GCMService:
             _validate_version(version)
             nonce = _decode(encoded_nonce)
             encrypted = _decode(encoded_ciphertext)
-            if len(nonce) != _AES_NONCE_BYTES or len(encrypted) < _AES_TAG_BYTES:
+        except (AttributeError, ValueError):
+            raise InvalidEncryptedPayload("Encrypted payload is malformed.") from None
+
+        return self.decrypt_components(
+            EncryptedComponents(encrypted, nonce, version),
+            purpose=purpose,
+            session_id=session_id,
+            user_id=user_id,
+        )
+
+    def decrypt_components(
+        self,
+        encrypted: EncryptedComponents,
+        *,
+        purpose: str,
+        session_id: UUID,
+        user_id: UUID,
+    ) -> bytes:
+        try:
+            _validate_version(encrypted.key_version)
+            if (
+                not isinstance(encrypted.nonce, bytes)
+                or len(encrypted.nonce) != _AES_NONCE_BYTES
+                or not isinstance(encrypted.ciphertext, bytes)
+                or len(encrypted.ciphertext) < _AES_TAG_BYTES
+            ):
                 raise ValueError
         except (AttributeError, ValueError):
             raise InvalidEncryptedPayload("Encrypted payload is malformed.") from None
 
-        key = self._key_provider.get_key(KeyPurpose.SESSION_ENCRYPTION, version)
+        key = self._key_provider.get_key(
+            KeyPurpose.SESSION_ENCRYPTION,
+            encrypted.key_version,
+        )
         _validate_key(key, KeyPurpose.SESSION_ENCRYPTION)
-        aad = _associated_data(purpose, session_id, user_id, version)
+        aad = _associated_data(purpose, session_id, user_id, encrypted.key_version)
         try:
-            return AESGCM(key).decrypt(nonce, encrypted, aad)
+            return AESGCM(key).decrypt(encrypted.nonce, encrypted.ciphertext, aad)
         except (InvalidTag, ValueError):
             raise InvalidEncryptedPayload(
                 "Encrypted payload authentication failed."

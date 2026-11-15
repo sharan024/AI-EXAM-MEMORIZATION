@@ -59,12 +59,13 @@ Supabase Auth manages user identity and credentials. Alembic manages
 application-schema migrations. The private `app.user_profiles` table stores
 application-specific profile data linked to `auth.users(id)`;
 `app.app_sessions` defines fields for opaque sessions and encrypted
-refresh-token storage. Neither table is used by the current API. The C4
-cryptographic foundation provides standalone AES-256-GCM and HMAC-SHA-256
-services with versioned keys protected locally using Windows DPAPI
-CurrentUser. It is not connected to session rows. Authentication
-endpoints/session handling, the session resolver, refresh-token encryption in
-the session workflow, document ownership, and RLS are not implemented.
+refresh-token storage. Neither table is exposed through API routes. The C4
+cryptographic foundation provides AES-256-GCM and HMAC-SHA-256 services with
+versioned keys protected locally using Windows DPAPI CurrentUser. The C5
+internal session refresh-token service uses AES-GCM to store ciphertext,
+nonce, and key version in the existing session fields, with AAD binding to
+session and user identifiers. Authentication endpoints/session handling, the
+session resolver, document ownership, and RLS are not implemented.
 
 ## Final ingestion audit
 

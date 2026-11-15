@@ -188,11 +188,12 @@
   `auth.users(id)`, through Alembic. Supabase Auth owns identity and
   credentials; the profile table contains application-specific data only.
 - Added `app.app_sessions` for opaque-session metadata and fields intended for
-  encrypted refresh-token storage. The table is not yet used by the API.
+  encrypted refresh-token storage. The table is not exposed through API routes;
+  the C5 internal service now stores and retrieves encrypted refresh tokens.
 - Alembic is the sole application-schema migration authority.
 - Not implemented: authentication endpoints/session handling, the session
-  resolver, integration of cryptographic services with session storage,
-  document ownership, RLS, or production runtime/migration role separation.
+  resolver, document ownership, RLS, or production runtime/migration role
+  separation.
 
 ### Step C4 cryptographic foundation (implemented)
 
@@ -207,8 +208,23 @@
   `python -m app.core.key_setup` from `backend\`; the default protected-key
   path is `%LOCALAPPDATA%\Studywell\keys`.
 - Production rejects the local provider. Managed KMS integration, use of these
-  primitives in session workflows, authentication endpoints, HTTP CSRF,
-  automatic re-encryption, document ownership, and RLS remain unimplemented.
+  primitives in authentication workflows, authentication endpoints, HTTP
+  CSRF, automatic re-encryption, document ownership, and RLS remain
+  unimplemented.
+
+### Step C5 session refresh-token storage (implemented)
+
+- Added an internal service that stores refresh-token ciphertext, nonce, and
+  key version in the existing `app.app_sessions` columns.
+- AES-GCM associated data binds ciphertext to its purpose, session UUID, and
+  user UUID. Writes encrypt before database transactions; reads close the
+  database session before key lookup and decryption.
+- Retrieval is limited to active sessions. Clear operations null all encrypted
+  fields, and malformed, unauthenticated, or unavailable-key data fails
+  closed.
+- Authentication endpoints, Supabase Auth integration, session resolution,
+  refresh-token rotation, cookie handling, and revocation workflows remain
+  future work.
 
 ## 2. Reader and speech
 
