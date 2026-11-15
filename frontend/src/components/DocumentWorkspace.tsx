@@ -5,6 +5,8 @@ import {
   getDocumentPage,
   uploadDocument,
 } from "../services/documents";
+import PageLayoutDetails from "./PageLayoutDetails";
+import SelectedRegionOCR from "./SelectedRegionOCR";
 import type {
   DocumentMetadata,
   DocumentOutline,
@@ -345,6 +347,58 @@ function DocumentWorkspace() {
                       </p>
                     </section>
                   )}
+                  {page.region_ocr_results.length > 0 && (
+                    <section className="mt-5" aria-labelledby="region-ocr-title">
+                      <h5 id="region-ocr-title" className="font-semibold">
+                        Selected-region OCR (not original source text)
+                      </h5>
+                      <div className="mt-2 space-y-3">
+                        {page.region_ocr_results.map((result) => (
+                          <article
+                            className="rounded-xl border border-amber-200 bg-amber-50/50 p-4"
+                            key={result.region_id}
+                          >
+                            <p className="text-xs text-slate-600">
+                              {result.provider} · OCR region{" "}
+                              {result.status === "requires_review"
+                                ? "needs review"
+                                : "processed"}
+                              {result.confidence !== null &&
+                                ` · mean word confidence ${result.confidence.toFixed(1)}%`}
+                            </p>
+                            <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm leading-7 text-slate-800">
+                              {result.text || "OCR did not recognize text in this region."}
+                            </pre>
+                            {result.warnings.map((warning) => (
+                              <p
+                                className="mt-2 text-sm text-amber-800"
+                                key={`${result.region_id}-${warning.code}`}
+                              >
+                                {warning.message}
+                              </p>
+                            ))}
+                          </article>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  <SelectedRegionOCR
+                    page={page}
+                    onResult={(result) => {
+                      setPage((current) =>
+                        current
+                          ? {
+                              ...current,
+                              region_ocr_results: [
+                                ...current.region_ocr_results,
+                                result,
+                              ],
+                            }
+                          : current,
+                      );
+                    }}
+                  />
+                  <PageLayoutDetails layout={page.layout} />
                 </div>
               )}
             </section>

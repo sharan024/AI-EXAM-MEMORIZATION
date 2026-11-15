@@ -22,6 +22,7 @@ from app.services.pdf_processing.ocr import (
     OCRProvider,
     TesseractOCRProvider,
 )
+from app.services.pdf_processing.layout import analyze_page_layout
 
 PDF_SIGNATURE = b"%PDF-"
 SIGNATURE_SCAN_BYTES = 1024
@@ -219,6 +220,23 @@ def process_pdf(filename: str, content: bytes) -> DocumentRecord:
                 continue
 
             try:
+                layout, layout_warnings = analyze_page_layout(
+                    page,
+                    page_number,
+                    bool(extracted_text.strip()),
+                )
+            except (RuntimeError, ValueError, pymupdf.FileDataError):
+                layout = None
+                layout_warnings = [
+                    ExtractionWarning(
+                        code="layout_analysis_failed",
+                        message="Layout analysis failed; original extracted text is unchanged.",
+                        page_number=page_number,
+                    )
+                ]
+            document_warnings.extend(layout_warnings)
+
+            try:
                 heuristic_headings.extend(
                     _typographic_headings(page, page_number)
                 )
@@ -238,6 +256,8 @@ def process_pdf(filename: str, content: bytes) -> DocumentRecord:
                         extracted_text=extracted_text,
                         status="extracted",
                         has_extractable_text=True,
+                        warnings=layout_warnings,
+                        layout=layout,
                     )
                 )
             else:
@@ -247,7 +267,7 @@ def process_pdf(filename: str, content: bytes) -> DocumentRecord:
                         message="No selectable text was found on this page.",
                         page_number=page_number,
                     )
-                ]
+                ] + layout_warnings
                 ocr_status = "disabled" if ocr_provider is None else "failed"
                 ocr_text: str | None = None
                 ocr_provider_name = (
@@ -343,6 +363,7 @@ def process_pdf(filename: str, content: bytes) -> DocumentRecord:
                         ocr_confidence=ocr_confidence,
                         ocr_word_count=ocr_word_count,
                         ocr_low_confidence_word_count=ocr_low_confidence_word_count,
+                        layout=layout,
                     )
                 )
 

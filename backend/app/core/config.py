@@ -48,6 +48,8 @@ class Settings:
     ocr_max_page_pixels: int
     ocr_page_timeout_seconds: int
     ocr_min_confidence: float
+    page_preview_dpi: int
+    max_page_preview_pixels: int
 
     @property
     def max_upload_size_bytes(self) -> int:
@@ -78,4 +80,6 @@ settings = Settings(
     ocr_max_page_pixels=_read_positive_int("OCR_MAX_PAGE_PIXELS", 40_000_000),
     ocr_page_timeout_seconds=_read_positive_int("OCR_PAGE_TIMEOUT_SECONDS", 30),
     ocr_min_confidence=_read_confidence_threshold(),
+    page_preview_dpi=_read_positive_int("PAGE_PREVIEW_DPI", 120),
+    max_page_preview_pixels=_read_positive_int("MAX_PAGE_PREVIEW_PIXELS", 8_000_000),
 )

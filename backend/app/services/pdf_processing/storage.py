@@ -1,13 +1,15 @@
 import os
 import re
 import tempfile
+import threading
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from app.schemas.documents import DocumentRecord
+from app.schemas.documents import DocumentRecord, RegionOCRResult
 
 _DOCUMENT_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+_DOCUMENT_UPDATE_LOCK = threading.RLock()
 
 
 class DocumentStoreError(Exception):
@@ -82,3 +84,70 @@ class LocalDocumentStore:
             return None
         except (OSError, ValidationError, ValueError) as exc:
             raise DocumentStoreError("Stored document data could not be read.") from exc
+
+    def get_source_pdf(self, document_id: str) -> bytes | None:
+        if not _DOCUMENT_ID_PATTERN.fullmatch(document_id):
+            return None
+
+        try:
+            return (self.root / f"{document_id}.pdf").read_bytes()
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise DocumentStoreError("Stored source PDF could not be read.") from exc
+
+    def append_region_ocr_result(
+        self,
+        document_id: str,
+        page_number: int,
+        result: RegionOCRResult,
+    ) -> DocumentRecord | None:
+        if not _DOCUMENT_ID_PATTERN.fullmatch(document_id):
+            return None
+
+        with _DOCUMENT_UPDATE_LOCK:
+            record = self.get(document_id)
+            if record is None:
+                return None
+            if page_number < 1 or page_number > len(record.pages):
+                raise DocumentStoreError("The selected document page is invalid.")
+
+            page_index = page_number - 1
+            updated_page = record.pages[page_index].model_copy(
+                update={
+                    "region_ocr_results": [
+                        *record.pages[page_index].region_ocr_results,
+                        result,
+                    ]
+                }
+            )
+            pages = list(record.pages)
+            pages[page_index] = updated_page
+            updated_record = DocumentRecord.model_validate(
+                {
+                    **record.model_dump(),
+                    "pages": pages,
+                }
+            )
+            self._replace_record(updated_record)
+            return updated_record
+
+    def _replace_record(self, record: DocumentRecord) -> None:
+        json_target = self.root / f"{record.metadata.document_id}.json"
+        temporary_json_path: Path | None = None
+        try:
+            temporary_json_path = self._write_temporary_file(
+                record.model_dump_json().encode("utf-8"),
+                ".json.tmp",
+            )
+            os.replace(temporary_json_path, json_target)
+        except OSError as exc:
+            raise DocumentStoreError("Updated document data could not be stored.") from exc
+        finally:
+            if temporary_json_path is not None:
+                try:
+                    temporary_json_path.unlink(missing_ok=True)
+                except OSError as exc:
+                    raise DocumentStoreError(
+                        "Temporary document data could not be cleaned up."
+                    ) from exc

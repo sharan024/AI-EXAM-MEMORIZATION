@@ -113,7 +113,36 @@ Example response:
   "ocr_provider": null,
   "ocr_confidence": null,
   "ocr_word_count": 0,
-  "ocr_low_confidence_word_count": 0
+  "ocr_low_confidence_word_count": 0,
+  "layout": {
+    "page_width": 612.0,
+    "page_height": 792.0,
+    "reading_order_method": "single_column_geometry",
+    "reading_order_confidence": "reliable",
+    "text_blocks": [
+      {
+        "block_index": 0,
+        "reading_order_index": 0,
+        "column_index": null,
+        "text": "Chapter One\nOriginal source text",
+        "bbox": {"x0": 72.0, "y0": 60.0, "x1": 250.0, "y1": 100.0},
+        "spans": [
+          {
+            "text": "Chapter One",
+            "bbox": {"x0": 72.0, "y0": 60.0, "x1": 160.0, "y1": 75.0},
+            "font_name": "Helvetica",
+            "font_size": 11.0,
+            "font_flags": 0,
+            "color": 0
+          }
+        ]
+      }
+    ],
+    "image_regions": [],
+    "table_regions": [],
+    "vector_graphic_regions": []
+  },
+  "region_ocr_results": []
 }
 ```
 
@@ -125,6 +154,50 @@ when separate OCR text is present. `ocr_status` is `not_needed`, `disabled`,
 mean recognized-word confidence from 0 to 100, with word counts included; it
 is not an accuracy guarantee. `ocr_text` is never substituted for
 `extracted_text`.
+
+The response also contains `layout`, which records page dimensions, text
+blocks/spans, bounding boxes, available font metadata, and detected
+image/table/vector-graphic regions. `reading_order_method` and
+`reading_order_confidence` describe a separate heuristic block order; the
+original `extracted_text` string remains unchanged. Image candidates are not
+automatically sent to OCR. Tables and vector graphics are only marked as
+regions; cells are not reconstructed and diagrams are not interpreted.
+
+### `GET /api/documents/{document_id}/pages/{page_number}/preview`
+
+Returns a PNG preview of the requested original PDF page. The preview is used
+by the frontend's selected-region OCR interaction; it is not OCR output.
+`PAGE_PREVIEW_DPI` defaults to 120 and `MAX_PAGE_PREVIEW_PIXELS` defaults to
+8,000,000. Pages exceeding the configured pixel limit return `413`; missing
+documents/pages return `404`.
+
+### `POST /api/documents/{document_id}/pages/{page_number}/ocr-regions`
+
+Runs OCR only on a user-selected rectangle from the page preview and returns
+`201 Created`. Coordinates are normalized to the displayed page (each value is
+between 0 and 1); the backend maps them through page rotation and renders only
+that crop.
+
+Example request:
+
+```json
+{
+  "region": {
+    "x0": 0.1,
+    "y0": 0.2,
+    "x1": 0.8,
+    "y1": 0.6
+  }
+}
+```
+
+The response includes a generated region ID, normalized coordinates, OCR
+provider, recognized text, confidence and word counts, status, and warnings.
+The result is persisted in that page's `region_ocr_results`, separate from
+`extracted_text` and page-granular `ocr_text`. Low confidence, missing
+confidence, or no recognized text marks it `requires_review`. OCR disabled or
+an engine failure returns `503`; malformed/empty coordinates return `422`;
+regions exceeding `OCR_MAX_PAGE_PIXELS` return `413`.
 
 ### `GET /api/documents/{document_id}/outline`
 
@@ -180,9 +253,19 @@ detection uses Tesseract `osd` data. OCR requires no GPU or additional Python
 OCR package. If the executable is unavailable or fails, the upload is retained
 and the page receives an explicit OCR failure status and warning.
 
-Only pages with no selectable text are sent to OCR. Raster diagrams or labels
-on otherwise text-bearing pages may be missed. Tesseract may misread formulas,
-tables, multi-column layouts, superscripts, and diagram labels; compare OCR
-output with the PDF. Extracted text follows PyMuPDF's content order and may not
-match visual order in complex layouts. Storage failures return a generic `500`
-response without exposing filesystem paths.
+Only pages with no selectable text are sent to OCR automatically. Embedded
+image metadata and candidate flags help the user inspect them; the frontend
+provides an explicit region-selection flow for text in such images. Tesseract
+may misread formulas, tables, multi-column layouts, superscripts, and diagram
+labels; compare OCR output with the PDF.
+
+The layout heuristic can order straightforward one-, two-, and three-column
+blocks but does not guarantee visual order for complex sidebars, floating
+figures, or overlapping layouts. Uncertain pages retain PyMuPDF block order
+and include warnings. Table detection, image candidates, and vector-graphic
+regions are heuristic metadata, not reconstructions or interpretations.
+
+Upload processing is synchronous from the client perspective, although CPU
+work runs in a worker thread. Per-page OCR timeouts and separate OCR/preview
+pixel limits bound rendering. There is no background job system. Storage
+failures return a generic `500` response without exposing filesystem paths.

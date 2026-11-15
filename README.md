@@ -15,17 +15,25 @@ AI-generated study aids.
 - Local storage of the uploaded PDF and source-preserving extraction metadata.
 - Tesseract OCR for pages without selectable text, with OCR output kept separate
   from source extraction and confidence-based review warnings.
+- PDF layout metadata for text blocks/spans, page coordinates, conservative
+  reading order, embedded images, table candidates, and vector-graphic
+  candidates. The original PyMuPDF `extracted_text` remains unchanged.
+- A page preview with interactive, user-selected region OCR. Region results and
+  confidence warnings are stored separately from source text and full-page OCR.
 - Document metadata, page, and outline endpoints.
 - A React PDF upload and reader with document summary, page navigation,
-  OCR/extraction status, and detected headings.
+  OCR/extraction status, detected headings, layout details, and region
+  selection.
 - Responsive dashboard, backend connection state, and Vite `/api` proxy.
 
 ### Verified
 
-- Synthetic-PDF backend tests cover upload validation, text/page extraction,
-  persistence, OCR status and failure paths, mixed documents, and page/outline
-  retrieval. Tesseract integration tests use synthetic scans, including a
-  rotated page and technical text in a table.
+- Synthetic-PDF backend tests cover upload validation, source-preserving
+  extraction, single/two-column reading order, uncertain and overlapping
+  layouts, image/table/diagram metadata, region preview/OCR, persistence, OCR
+  status and failure paths, mixed documents, and page/outline retrieval.
+  Tesseract integration tests use synthetic scans, including a rotated page
+  and technical text in a table.
 - Browser upload was verified end-to-end using a synthetic two-page PDF,
   including page navigation and the embedded outline.
 - Backend tests and `npm run build` pass; `pip check` reports no broken
@@ -44,8 +52,12 @@ correct recognition. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 
 - Local document storage has no authentication, retention policy, or delete
   endpoint; documents remain on disk until manually removed.
-- PyMuPDF preserves extraction/content order, which may not match visual
-  reading order for complex multi-column or scanned layouts.
+- Layout, table, image, and diagram detection is heuristic. Complex columns,
+  sidebars, overlapping content, formulas, and scan regions can still require
+  manual review; no table reconstruction or diagram interpretation is claimed.
+- Processing remains synchronous from the upload client's perspective. Large
+  PDFs can take time even though CPU-bound work runs outside the async event
+  loop.
 - The test client emits the deprecation warning noted above.
 
 ## Requirements
@@ -57,6 +69,11 @@ correct recognition. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 The UI uses a local Vite development server. No database, AI key, or GPU is
 needed. OCR requires the Tesseract 5 command-line engine and appropriate
 language data to be installed separately.
+
+The VS Code workspace defaults to
+`backend\.venv\Scripts\python.exe` through `python.defaultInterpreterPath`.
+If VS Code already saved a different interpreter for this workspace, run
+**Python: Select Interpreter** and choose the existing backend environment.
 
 ## PDF ingestion limits and storage
 
@@ -91,10 +108,26 @@ or any below-threshold word marks the page for review. OCR does not silently
 correct recognized text.
 
 OCR runs page-by-page during upload. Pages containing any selectable text are
-not OCR'd, so rasterized labels embedded within an otherwise text-bearing page
-may be missed. Tables, multi-column layout, formulas, superscripts, and diagram
-labels may be misread; compare OCR output with the original PDF. Blank pages
-cannot always be distinguished from scans that Tesseract could not read.
+not automatically OCR'd. Embedded image regions are measured and flagged for
+review, but diagrams, charts, and photographs are not sent to OCR automatically.
+Use the page preview to select a region explicitly; its OCR output, provider,
+confidence, and review status are stored separately. Compare the result with
+the source image: formula, superscript, table, and diagram-label recognition is
+not guaranteed.
+
+The page preview defaults to **120 DPI** and **8,000,000 pixels maximum**.
+Configure `PAGE_PREVIEW_DPI` and `MAX_PAGE_PREVIEW_PIXELS` in `backend\.env`.
+Region OCR uses `OCR_RENDER_DPI` and `OCR_MAX_PAGE_PIXELS`; its selection is
+specified relative to the displayed page and mapped through page rotation
+before rendering.
+
+Layout analysis records text blocks and spans with coordinates and available
+font metadata. A conservative geometric heuristic can order straightforward
+one-, two-, and three-column pages; when overlap or an ambiguous layout is
+detected, it preserves PyMuPDF content order and marks the result for review.
+`extracted_text` is never replaced by this analysis. Table and vector regions
+are candidates only; table cells are not reconstructed and vector drawings
+are not interpreted.
 
 ## Run locally
 

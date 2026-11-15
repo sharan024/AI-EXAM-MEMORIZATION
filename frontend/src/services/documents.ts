@@ -1,7 +1,9 @@
 import type {
   DocumentMetadata,
   DocumentOutline,
+  NormalizedRegion,
   PageExtraction,
+  RegionOCRResult,
 } from "../types/documents";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || "/api";
@@ -49,5 +51,33 @@ export function getDocumentOutline(
 ): Promise<DocumentOutline> {
   return request<DocumentOutline>(
     `/documents/${encodeURIComponent(documentId)}/outline`,
+  );
+}
+
+export async function getDocumentPagePreview(
+  documentId: string,
+  pageNumber: number,
+): Promise<string> {
+  const response = await fetch(
+    `${apiBaseUrl}/documents/${encodeURIComponent(documentId)}/pages/${pageNumber}/preview`,
+  );
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response));
+  }
+  return URL.createObjectURL(await response.blob());
+}
+
+export function ocrDocumentPageRegion(
+  documentId: string,
+  pageNumber: number,
+  region: NormalizedRegion,
+): Promise<RegionOCRResult> {
+  return request<RegionOCRResult>(
+    `/documents/${encodeURIComponent(documentId)}/pages/${pageNumber}/ocr-regions`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ region }),
+    },
   );
 }

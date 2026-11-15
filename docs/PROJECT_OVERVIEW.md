@@ -33,9 +33,16 @@ as an initial audience.
 - Store the original PDF and extraction record locally without a database.
 - OCR pages without selectable text using Tesseract, while keeping OCR output
   and confidence warnings separate from source extraction.
+- Capture page dimensions, text block/span geometry and font metadata, and
+  heuristic image, table, and vector-graphic regions.
+- Provide a separate heuristic reading order for straightforward columns;
+  preserve original extracted text and warn when ordering is uncertain.
+- Let students inspect a bounded page preview and request OCR for a selected
+  region, with the result persisted separately from source text.
 - Read document metadata, individual extracted pages, and a detected outline
   through the API and frontend.
-- Display source text and OCR text distinctly; mark uncertain OCR for review.
+- Display source text, full-page OCR, and selected-region OCR distinctly; mark
+  uncertain extraction and OCR for review.
 
 The implementation and current limits are documented in the
 [API design](API_DESIGN.md) and [system architecture](SYSTEM_ARCHITECTURE.md).
@@ -48,5 +55,7 @@ The implementation and current limits are documented in the
 - Diagram and formula study tools that retain source labels and references.
 - Exam questions and answer feedback with citations to the source.
 
-Speech, Gemini explanations, mnemonics, memory maps, formula
-and diagram practice, and exam answer evaluation are not implemented yet.
+Speech, Gemini explanations, mnemonics, memory maps, formula and diagram
+practice, and exam answer evaluation are not implemented yet. Layout, table,
+and diagram-region analysis is heuristic and does not reconstruct or interpret
+the document's visual content.

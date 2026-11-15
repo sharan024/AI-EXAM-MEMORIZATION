@@ -8,34 +8,42 @@ React + TypeScript + Vite
         ▼
 FastAPI ── health and documents routes
         │
-        ├── PDF processing service ── PyMuPDF
-        │
+        ├── PDF processing ── PyMuPDF text, layout, image, and table analysis
+        ├── OCR provider ── Tesseract for eligible pages or selected regions
         └── local document store ── original PDF + extraction JSON
 ```
 
 The browser UI is a single-page application. FastAPI owns server-side
 processing and exposes a configurable API prefix (`/api` by default). The Vite
-development proxy forwards `/api` requests to the local backend.
+development proxy forwards `/api` requests to the local backend. The reader
+requests a bounded PNG preview only for the currently displayed page.
 
 ## PDF ingestion flow
 
 1. The upload route reads at most the configured byte limit plus one byte,
    validates the `.pdf` extension, PDF signature, file readability, password
    state, page count, and configured size/page limits.
-2. The PDF-processing service uses PyMuPDF to read document metadata, embedded
-   outlines, and each page's text in PyMuPDF content order (`sort=False`).
-   Extracted page text is stored as returned; whitespace and wording are not
-   normalized or rewritten.
-3. Each page is assigned a one-based page number and status. Pages without
-   non-whitespace selectable text are rendered at the configured DPI and
-   passed to the OCR provider. OCR failures and uncertain results are warnings.
-4. A generated UUID identifies the document. The original PDF and a JSON record
-   containing metadata, original extracted text, separate OCR text/status,
-   warnings, and outline are stored under that ID in the configured local
-   directory. Temporary files are written before being moved into place.
-5. The frontend requests metadata, pages, and outline separately. It renders
-   original extracted text and OCR output in separate text-only panels, with
-   page references and uncertainty states.
+2. The PDF-processing service stores `page.get_text("text", sort=False)`
+   unchanged as the original extracted text. A separate layout pass captures
+   page dimensions, text blocks/spans, bounding boxes, font metadata, embedded
+   images, table candidates, and vector-graphic candidates.
+3. A conservative geometry heuristic assigns a separate block reading order
+   for straightforward single-, two-, or three-column layouts. Overlap or
+   ambiguous layouts keep source block order and add a review warning; this
+   analysis never rewrites `extracted_text`.
+4. Each page is assigned a one-based page number and status. Pages without
+   non-whitespace selectable text are rendered at the configured OCR DPI and
+   passed to the page OCR provider. Embedded image regions on text-bearing
+   pages are described for review, not automatically OCR'd. OCR failures and
+   uncertain results are warnings.
+5. A generated UUID identifies the document. The original PDF and a JSON record
+   containing metadata, original extracted text, separate page and selected
+   region OCR results, layout metadata, warnings, and outline are stored under
+   that ID in the configured local directory. Temporary files are written
+   before being moved into place.
+6. The frontend requests metadata, pages, and outline separately. It renders
+   original extracted text and OCR output in separate panels, with page
+   references and uncertainty states.
 
 ### Outline provenance
 
@@ -73,11 +81,44 @@ does not discard the upload: the page is returned with an explicit failure
 status and warning.
 
 OCR is page-granular: a page with some selectable text is not sent to OCR, so
-raster images embedded alongside selectable text may be missed. Text ordering
-and recognition can be imperfect, particularly for formulas, tables,
-multi-column layouts, superscripts, and diagram labels. OCR remains synchronous
-within the upload operation, although processing runs outside the async event
-loop and each Tesseract page has a timeout.
+raster images embedded alongside selectable text may be missed by automatic
+OCR. Image-region metadata includes coordinates, effective resolution,
+candidate-for-review indication, and a nearby figure/table caption when
+detected. Candidate status is a size heuristic, not evidence that an image
+contains text.
+
+### Layout and selected-region processing
+
+`services/pdf_processing/layout.py` reads PyMuPDF text blocks and spans with
+their coordinates and available font properties. It also uses
+`Page.get_image_info()` for embedded images and `Page.find_tables()` for
+heuristic table regions. Large vector drawing groups are reported as possible
+diagram/callout regions. Nearby captions are associated heuristically. The
+system does not reconstruct table cells or interpret diagrams.
+
+Reading order is exposed as block metadata, separate from the source string.
+The geometric heuristic supports straightforward one-, two-, and three-column
+cases with heading blocks, but it does not model arbitrary sidebars, floating
+figures, or complex text flow. Overlapping spans/blocks and uncertain grouping
+produce warnings and preserve source block order. The confidence field is a
+qualitative heuristic state, not an accuracy score.
+
+`GET /api/documents/{id}/pages/{page}/preview` renders a PNG at
+`PAGE_PREVIEW_DPI` (default 120) after checking `MAX_PAGE_PREVIEW_PIXELS`
+(default 8,000,000). The reader lets the student select a normalized rectangle
+on this rendered page. `POST /api/documents/{id}/pages/{page}/ocr-regions`
+maps that displayed rectangle through the page rotation, renders only the
+selected crop at the OCR DPI, and stores the result, provider, confidence, and
+review warnings separately in the page record. It does not merge selected
+OCR text into `extracted_text`.
+
+All document processing remains synchronous from the client perspective.
+Uploads run in a worker thread, use configured file/page limits, and Tesseract
+has a per-page timeout and render-pixel cap. Preview and selected-region
+rendering have their own pixel limits. There is no queue or database; long
+uploads still occupy a request until processing completes. Text ordering and
+recognition can be imperfect, particularly for formulas, tables, columns,
+superscripts, and diagram labels.
 
 ## Planned backend boundaries
 
@@ -96,12 +137,12 @@ committed.
 
 ## Source-preserving document model
 
-The local JSON record stores page-indexed extracted source text and OCR text
-independently from generated study aids. No generated study content is
-produced by this phase. PyMuPDF's content order is retained without visual
-re-sorting; multi-column, positioned, or scanned layouts may not reflect a
-reader's intended visual order. Extracted and OCR text are parser results, not
-a guarantee of exact visual fidelity to every PDF glyph or layout.
+The local JSON record stores page-indexed extracted source text, block/span
+metadata, and full-page/selected-region OCR independently from generated study
+aids. No generated study content is produced by this phase. The original
+PyMuPDF string is retained exactly as returned. Layout order is an additional
+heuristic block view; it is not a guarantee of exact visual fidelity or intended
+reading order for every PDF.
 
 ## Storage and external services
 

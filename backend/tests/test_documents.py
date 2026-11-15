@@ -8,12 +8,14 @@ from fastapi.testclient import TestClient
 
 from app.api.routes import documents as document_routes
 from app.main import app
+from app.schemas.documents import NormalizedRegion
 from app.services.pdf_processing import processor
 from app.services.pdf_processing.ocr import (
     OCRProcessingError,
     OCRResult,
     TesseractOCRProvider,
 )
+from app.services.pdf_processing.regions import process_selected_region_ocr
 
 _create_ocr_provider = processor._create_ocr_provider
 
@@ -104,6 +106,82 @@ def make_scanned_table_image() -> bytes:
     image = page.get_pixmap(dpi=300).tobytes("png")
     document.close()
     return image
+
+
+def make_two_column_pdf() -> bytes:
+    document = pymupdf.open()
+    page = document.new_page(width=600, height=800)
+    page.insert_text((180, 80), "Two Column Heading", fontsize=20)
+    for y, text in zip((190, 270, 350), ("Right one", "Right two", "Right three")):
+        page.insert_text((330, y), text, fontsize=12)
+    for y, text in zip((190, 270, 350), ("Left one", "Left two", "Left three")):
+        page.insert_text((50, y), text, fontsize=12)
+    content = document.tobytes()
+    document.close()
+    return content
+
+
+def make_three_column_pdf() -> bytes:
+    document = pymupdf.open()
+    page = document.new_page(width=600, height=800)
+    for column_x, column_name in ((410, "Third"), (230, "Middle"), (50, "First")):
+        for y, line in zip((190, 270, 350), ("one", "two", "three")):
+            page.insert_text((column_x, y), f"{column_name} {line}", fontsize=12)
+    content = document.tobytes()
+    document.close()
+    return content
+
+
+def make_layout_table_pdf() -> bytes:
+    document = pymupdf.open()
+    page = document.new_page(width=500, height=700)
+    for y in (250, 305, 360, 415):
+        page.draw_line((50, y), (450, y))
+    for x in (50, 180, 450):
+        page.draw_line((x, 250), (x, 415))
+    for pos, text in (
+        ((65, 285), "Symbol"),
+        ((195, 285), "Meaning"),
+        ((65, 340), "V"),
+        ((195, 340), "Voltage"),
+        ((65, 395), "I"),
+        ((195, 395), "Current"),
+    ):
+        page.insert_text(pos, text, fontsize=14)
+    page.insert_text((50, 450), "Table 1. Electrical quantities", fontsize=12)
+    content = document.tobytes()
+    document.close()
+    return content
+
+
+def make_diagram_pdf() -> bytes:
+    source = pymupdf.open()
+    source_page = source.new_page(width=200, height=120)
+    source_page.draw_rect(pymupdf.Rect(20, 20, 180, 100))
+    source_page.draw_line((20, 60), (180, 60))
+    source_page.insert_text((35, 50), "A", fontsize=16)
+    source_page.insert_text((145, 90), "B", fontsize=16)
+    image = source_page.get_pixmap(dpi=72).tobytes("png")
+    source.close()
+
+    document = pymupdf.open()
+    page = document.new_page(width=500, height=700)
+    page.insert_text((50, 80), "Surrounding source text")
+    page.insert_image(pymupdf.Rect(80, 100, 420, 360), stream=image)
+    page.insert_text((80, 390), "Figure 1. Electrical diagram", fontsize=12)
+    content = document.tobytes()
+    document.close()
+    return content
+
+
+def make_rotated_text_pdf() -> bytes:
+    document = pymupdf.open()
+    page = document.new_page(width=300, height=200)
+    page.insert_text((40, 60), "Rotated selectable source text")
+    page.set_rotation(90)
+    content = document.tobytes()
+    document.close()
+    return content
 
 
 def _tesseract_available() -> bool:
@@ -282,6 +360,341 @@ def test_extraction_preserves_page_text_and_page_metadata(client: TestClient) ->
     assert page["status"] == "extracted"
     assert page["has_extractable_text"] is True
     assert "Formula: E = mc²" in page["extracted_text"]
+
+
+def test_page_layout_includes_dimensions_blocks_and_span_metadata(
+    client: TestClient,
+) -> None:
+    response = upload(client, make_pdf(["Original source block"]))
+    document_id = response.json()["document_id"]
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    layout = page["layout"]
+    assert layout["page_width"] > 0
+    assert layout["page_height"] > 0
+    assert layout["reading_order_confidence"] == "reliable"
+    assert layout["text_blocks"][0]["text"].strip() == "Original source block"
+    assert layout["text_blocks"][0]["bbox"]["x0"] == 72
+    assert layout["text_blocks"][0]["spans"][0]["font_size"] == 11
+    assert "Original source block" in page["extracted_text"]
+
+
+def test_two_column_reading_order_is_separate_from_original_extraction(
+    client: TestClient,
+) -> None:
+    content = make_two_column_pdf()
+    source = pymupdf.open(stream=content, filetype="pdf")
+    original_text = source[0].get_text("text", sort=False)
+    source.close()
+    uploaded = upload(client, content)
+    document_id = uploaded.json()["document_id"]
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert page["extracted_text"] == original_text
+    assert original_text.index("Right one") < original_text.index("Left one")
+    layout = page["layout"]
+    assert layout["reading_order_method"] == "multi_column_geometry"
+    ordered_text = [block["text"].strip() for block in layout["text_blocks"]]
+    assert ordered_text == [
+        "Two Column Heading",
+        "Left one",
+        "Left two",
+        "Left three",
+        "Right one",
+        "Right two",
+        "Right three",
+    ]
+    assert layout["text_blocks"][1]["column_index"] == 0
+    assert layout["text_blocks"][4]["column_index"] == 1
+
+
+def test_three_column_reading_order_is_left_to_right(
+    client: TestClient,
+) -> None:
+    uploaded = upload(client, make_three_column_pdf())
+    document_id = uploaded.json()["document_id"]
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert page["layout"]["reading_order_method"] == "multi_column_geometry"
+    assert [block["text"].strip() for block in page["layout"]["text_blocks"]] == [
+        "First one",
+        "First two",
+        "First three",
+        "Middle one",
+        "Middle two",
+        "Middle three",
+        "Third one",
+        "Third two",
+        "Third three",
+    ]
+
+
+def test_table_region_is_detected_with_caption_and_dimensions(
+    client: TestClient,
+) -> None:
+    uploaded = upload(client, make_layout_table_pdf())
+    document_id = uploaded.json()["document_id"]
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert len(page["layout"]["table_regions"]) == 1
+    table = page["layout"]["table_regions"][0]
+    assert table["row_count"] == 3
+    assert table["column_count"] == 2
+    assert table["detection_method"] == "pymupdf_heuristic"
+    assert "Table 1. Electrical quantities" in table["caption"]
+    assert "Voltage" in page["extracted_text"]
+
+
+def test_embedded_diagram_region_and_caption_are_reported_for_review(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    provider = StubOCRProvider(OCRResult("should not run automatically", 95, 4, 0))
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+    uploaded = upload(client, make_diagram_pdf())
+    document_id = uploaded.json()["document_id"]
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert len(page["layout"]["image_regions"]) == 1
+    image = page["layout"]["image_regions"][0]
+    assert image["candidate_for_review"] is True
+    assert image["caption"].startswith("Figure 1.")
+    assert "low_resolution_image_region" in {
+        warning["code"] for warning in page["warnings"]
+    }
+    assert page["ocr_status"] == "not_needed"
+    assert provider.calls == []
+
+
+def test_vector_graphics_are_reported_as_uninterpreted_regions(
+    client: TestClient,
+) -> None:
+    document = pymupdf.open()
+    page = document.new_page(width=500, height=700)
+    page.draw_rect(pymupdf.Rect(100, 120, 400, 320))
+    page.draw_line((120, 220), (380, 220))
+    page.insert_text((100, 345), "Figure 2. Flow chart", fontsize=12)
+    content = document.tobytes()
+    document.close()
+    uploaded = upload(client, content)
+    document_id = uploaded.json()["document_id"]
+    result = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert len(result["layout"]["vector_graphic_regions"]) == 1
+    assert result["layout"]["vector_graphic_regions"][0]["drawing_count"] >= 1
+    assert result["layout"]["vector_graphic_regions"][0]["caption"].startswith(
+        "Figure 2."
+    )
+
+
+def test_unreliable_column_detection_preserves_content_order_and_warns(
+    client: TestClient,
+) -> None:
+    document = pymupdf.open()
+    page = document.new_page(width=600, height=800)
+    page.insert_textbox(
+        pymupdf.Rect(330, 150, 520, 350),
+        "Possible right one\nPossible right two\nPossible right three",
+    )
+    page.insert_textbox(
+        pymupdf.Rect(50, 150, 240, 350),
+        "Possible left one\nPossible left two\nPossible left three",
+    )
+    content = document.tobytes()
+    document.close()
+    uploaded = upload(client, content)
+    document_id = uploaded.json()["document_id"]
+    result = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert result["layout"]["reading_order_method"] == "uncertain_source_order"
+    assert [
+        block["text"].strip() for block in result["layout"]["text_blocks"]
+    ] == [
+        "Possible right one\nPossible right two\nPossible right three",
+        "Possible left one\nPossible left two\nPossible left three",
+    ]
+    assert "uncertain_reading_order" in {
+        warning["code"] for warning in result["warnings"]
+    }
+
+
+def test_overlapping_text_blocks_are_flagged(client: TestClient) -> None:
+    document = pymupdf.open()
+    page = document.new_page()
+    page.insert_textbox(pymupdf.Rect(50, 50, 250, 100), "First overlapping block")
+    page.insert_textbox(pymupdf.Rect(50, 50, 250, 100), "Second overlapping block")
+    content = document.tobytes()
+    document.close()
+    uploaded = upload(client, content)
+    document_id = uploaded.json()["document_id"]
+    result = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert "overlapping_text_blocks" in {
+        warning["code"] for warning in result["warnings"]
+    }
+    assert result["layout"]["reading_order_method"] == "uncertain_source_order"
+
+
+def test_rotated_page_preview_and_selected_region_ocr_are_persisted(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    provider = StubOCRProvider(OCRResult("Selected region text", 92.5, 3, 0))
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+    uploaded = upload(client, make_rotated_text_pdf())
+    document_id = uploaded.json()["document_id"]
+
+    preview = client.get(
+        f"/api/documents/{document_id}/pages/1/preview"
+    )
+    assert preview.status_code == 200
+    image = pymupdf.open(stream=preview.content, filetype="png")
+    image_info = image[0].get_image_info()[0]
+    assert image_info["width"] == 334
+    assert image_info["height"] == 500
+    image.close()
+
+    response = client.post(
+        f"/api/documents/{document_id}/pages/1/ocr-regions",
+        json={"region": {"x0": 0.1, "y0": 0.1, "x1": 0.9, "y1": 0.9}},
+    )
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert response.status_code == 201
+    assert response.json()["status"] == "completed"
+    assert response.json()["confidence"] == 92.5
+    assert len(provider.calls) == 1
+    crop = pymupdf.open(stream=provider.calls[0], filetype="png")
+    assert crop[0].rect.width > 0
+    assert crop[0].rect.height > 0
+    crop.close()
+    assert page["extracted_text"].strip() == "Rotated selectable source text"
+    assert page["region_ocr_results"][0]["text"] == "Selected region text"
+
+
+def test_selected_region_ocr_rejects_bad_regions_and_missing_pages(
+    client: TestClient,
+) -> None:
+    uploaded = upload(client, make_pdf(["Region validation"]))
+    document_id = uploaded.json()["document_id"]
+
+    invalid_region = client.post(
+        f"/api/documents/{document_id}/pages/1/ocr-regions",
+        json={"region": {"x0": 0.8, "y0": 0.1, "x1": 0.2, "y1": 0.9}},
+    )
+    missing_page = client.get(
+        f"/api/documents/{document_id}/pages/2/preview"
+    )
+
+    assert invalid_region.status_code == 422
+    assert missing_page.status_code == 404
+
+
+def test_selected_region_ocr_failure_is_reported_without_persisting_text(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    provider = StubOCRProvider(error=OCRProcessingError("private engine detail"))
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+    uploaded = upload(client, make_pdf(["Selected-region failure"]))
+    document_id = uploaded.json()["document_id"]
+
+    response = client.post(
+        f"/api/documents/{document_id}/pages/1/ocr-regions",
+        json={"region": {"x0": 0.1, "y0": 0.1, "x1": 0.9, "y1": 0.9}},
+    )
+    page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert response.status_code == 503
+    assert "private engine detail" not in response.text
+    assert page["region_ocr_results"] == []
+
+
+def test_selected_region_low_confidence_is_saved_for_review(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    provider = StubOCRProvider(OCRResult("Uncertain region text", 42, 3, 1))
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+    uploaded = upload(client, make_pdf(["Selected-region confidence"]))
+    document_id = uploaded.json()["document_id"]
+
+    response = client.post(
+        f"/api/documents/{document_id}/pages/1/ocr-regions",
+        json={"region": {"x0": 0.1, "y0": 0.1, "x1": 0.9, "y1": 0.9}},
+    )
+    saved_page = client.get(f"/api/documents/{document_id}/pages/1").json()
+
+    assert response.status_code == 201
+    assert response.json()["status"] == "requires_review"
+    assert response.json()["warnings"][0]["code"] == "region_ocr_low_confidence"
+    assert saved_page["region_ocr_results"][0]["text"] == "Uncertain region text"
+
+
+@requires_tesseract
+def test_tesseract_recognizes_text_from_a_selected_region() -> None:
+    provider = TesseractOCRProvider(
+        command=shutil.which("tesseract") or "tesseract",
+        language="eng",
+        timeout_seconds=30,
+        minimum_confidence=60,
+    )
+    result = process_selected_region_ocr(
+        make_pdf(["Selected region OCR integration test"]),
+        1,
+        NormalizedRegion(x0=0.05, y0=0.05, x1=0.95, y1=0.3),
+        provider,
+        processor.settings,
+    )
+
+    assert "selected region" in result.text.lower()
+    assert result.provider == "tesseract"
+    assert result.word_count >= 4
+    assert result.confidence is not None
+
+
+def test_selected_region_ocr_pixel_limit_is_enforced(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    limited_settings = replace(
+        document_routes.settings,
+        ocr_max_page_pixels=1,
+    )
+    provider = StubOCRProvider(OCRResult("not used", 95, 2, 0))
+    monkeypatch.setattr(document_routes, "settings", limited_settings)
+    monkeypatch.setattr(processor, "_create_ocr_provider", lambda: provider)
+    uploaded = upload(client, make_pdf(["Selected-region size limit"]))
+    document_id = uploaded.json()["document_id"]
+
+    response = client.post(
+        f"/api/documents/{document_id}/pages/1/ocr-regions",
+        json={"region": {"x0": 0.1, "y0": 0.1, "x1": 0.9, "y1": 0.9}},
+    )
+
+    assert response.status_code == 413
+    assert "OCR pixel limit" in response.json()["detail"]
+    assert provider.calls == []
+
+
+def test_page_preview_pixel_limit_is_enforced(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    limited_settings = replace(
+        document_routes.settings,
+        max_page_preview_pixels=1,
+    )
+    monkeypatch.setattr(document_routes, "settings", limited_settings)
+    uploaded = upload(client, make_pdf(["Preview size limit"]))
+    document_id = uploaded.json()["document_id"]
+
+    response = client.get(
+        f"/api/documents/{document_id}/pages/1/preview"
+    )
+
+    assert response.status_code == 413
+    assert "preview pixel limit" in response.json()["detail"]
 
 
 def test_original_pdf_and_extraction_are_stored_locally(

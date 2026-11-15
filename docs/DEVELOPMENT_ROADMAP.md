@@ -10,6 +10,8 @@
 - Verified on Python 3.13.11 and Node.js 26.13.1: backend tests pass, the
   frontend production build passes, synthetic PDF uploads work through the
   browser, and page navigation displays extracted source and OCR text.
+- Workspace VS Code settings select the existing `backend/.venv` interpreter;
+  Pylance resolves the backend test dependencies.
 - `pip check` reports no broken requirements.
 - Outstanding: the test run emits a non-blocking Starlette deprecation warning
   for its `TestClient` integration with `httpx`. AI study features are not
@@ -52,13 +54,41 @@
 
 ### Remaining limitations
 
-- OCR is page-granular and does not run on pages that contain any selectable
-  text, so raster regions within those pages can be missed.
+- Full-page OCR is automatic only for pages without selectable text. Explicit
+  selected-region OCR for text-bearing pages is implemented in Phase 1.2.
 - Confidence is not an accuracy guarantee. Formulas, tables, multi-column
   layouts, superscripts, and diagram labels require manual comparison.
 - Blank pages and scans that produce no recognized text both require review.
 - OCR is synchronous during upload and can be slow for large scanned
   documents.
+
+## 1.2 Layout analysis and selected-region OCR (implemented)
+
+- Added page dimensions, text block/span geometry, available font metadata,
+  and a separate heuristic reading order for straightforward single-, two-,
+  and three-column layouts. Original `extracted_text` remains unchanged;
+  uncertain order and overlapping text are flagged.
+- Added embedded image metadata, effective-resolution checks, table-region
+  heuristics, figure/table caption association, and vector-graphic candidates.
+  Candidate regions are not automatically OCR'd, reconstructed, or interpreted.
+- Added a bounded page PNG preview and an interactive frontend selection flow.
+  OCR applies only to the selected crop, maps through page rotation, persists
+  provider/confidence/warnings, and remains separate from original and
+  full-page OCR text.
+- Added preview and selected-region pixel limits, synthetic single-, two-, and
+  three-column layouts, table/figure/overlap fixtures, rotated crop tests,
+  API coverage, and a frontend build check.
+
+### Remaining limitations
+
+- Reading-order, table, caption, image-candidate, and vector-region detection
+  are heuristics. Complex sidebars, floating content, and overlapping blocks
+  can still require manual review; no table reconstruction or diagram
+  interpretation is provided.
+- OCR confidence is not an accuracy guarantee, especially for formulas,
+  superscripts, labels, and low-resolution images.
+- Upload and region processing remain synchronous from the client perspective;
+  the application has no background job system.
 
 ## 2. Reader and speech
 
