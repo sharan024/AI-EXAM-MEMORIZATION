@@ -18,6 +18,11 @@ Supabase Auth ── identity and credentials
               └── Alembic-managed private app schema
                     ├── user_profiles
                     └── app_sessions
+
+FastAPI cryptographic primitives
+        ├── AES-256-GCM ── purpose/session/user-bound payloads
+        ├── HMAC-SHA-256 ── separate CSRF signing keys
+        └── local versioned keys ── Windows DPAPI CurrentUser
 ```
 
 The browser UI is a single-page application. FastAPI owns server-side
@@ -33,8 +38,34 @@ references `auth.users(id)`. `app.app_sessions` defines storage for opaque
 browser-session metadata and encrypted refresh-token fields. The schema is not
 exposed through the Supabase Data API. Current routes do not use either table:
 authentication endpoints and session handling are not implemented. The
-session resolver, refresh-token encryption and key management, document
-ownership, and RLS remain future work.
+session resolver, integration of cryptographic services with refresh-token
+storage, document ownership, and RLS remain future work.
+
+### Cryptographic foundation (Phase 1.6 Step C4)
+
+`app.core.key_provider` defines the key-provider contract and a Windows
+DPAPI `CurrentUser` implementation. It stores only DPAPI-protected key blobs
+outside the project directory, under `%LOCALAPPDATA%\Studywell\keys` by
+default. Keys are not automatically regenerated: explicit provisioning is
+available through `python -m app.core.key_setup`. The provider uses
+create-only atomic file moves; existing key files are never overwritten.
+Directory and file ACLs inherit from the current user's local application-data
+directory and should be reviewed on the development machine.
+
+`app.core.crypto` provides versioned AES-256-GCM and HMAC-SHA-256 services.
+The encrypted format is
+`SWAE1.<key-version>.<nonce-base64url>.<ciphertext-and-tag-base64url>`.
+AAD is canonical compact JSON containing `[1, purpose, session_uuid,
+user_uuid, key_version]`. HMAC tokens use a separate key purpose, the
+`SWCS1` format, a domain-separated input, and constant-time comparison.
+Changing the active key version affects new payloads; older versions remain
+available to decrypt or verify until safely retired.
+
+The managed KMS provider is intentionally not implemented. Production
+configuration rejects DPAPI and the crypto provider factory fails closed
+until an approved managed provider is available. Key provisioning and
+rotation are not connected to database session records; no authentication
+workflow, HTTP CSRF mechanism, or automatic re-encryption is implemented.
 
 ## PDF ingestion flow
 

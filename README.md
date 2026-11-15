@@ -69,16 +69,43 @@ AI-generated study aids.
 Backend tests emit a non-blocking Starlette deprecation warning about its
 `TestClient` integration with `httpx`.
 
+### Cryptographic foundation (Phase 1.6 Step C4)
+
+The backend provides standalone AES-256-GCM encryption and HMAC-SHA-256
+signing with versioned, purpose-separated keys. To explicitly provision local
+keys, run from `backend\`:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.core.key_setup
+```
+
+Windows DPAPI `CurrentUser` protects key files under
+`%LOCALAPPDATA%\Studywell\keys` by default. The files contain protected key
+material rather than plaintext keys and inherit the profile directory's ACLs;
+review those ACLs on the development machine. AES-GCM payloads use
+`SWAE1.<key-version>.<nonce-base64url>.<ciphertext-and-tag-base64url>`, a
+fresh 12-byte nonce, and AAD binding format version, purpose, canonical
+session UUID, user UUID, and key version. HMAC uses a separate key and
+constant-time comparison.
+
+Changing the active version affects new payloads; keep previous keys available
+until all data and backups using them are retired. Loss of a DPAPI key makes
+its payloads unrecoverable; copying protected key files to another Windows
+user or machine is not a recovery strategy. Production refuses DPAPI; managed
+KMS integration is not implemented. These primitives are not connected to
+session rows and do not implement authentication, token workflows, or HTTP
+CSRF handling.
+
 ### Planned, not implemented
 
 Authentication endpoints and actual session handling have not been
 implemented; the profile and session tables are not yet used by the API. The
-session resolver, refresh-token encryption and key management, document
-ownership enforcement, and RLS remain future work. Gemini explanations, audio,
-memorization tools, and exam practice also remain future work. Automatic
-full-page OCR is limited to pages with no selectable text; selected-region OCR
-is available separately. Neither guarantees correct recognition. See the
-[development roadmap](docs/DEVELOPMENT_ROADMAP.md).
+session resolver and integration of refresh-token encryption with session
+storage, document ownership enforcement, and RLS remain future work. Gemini
+explanations, audio, memorization tools, and exam practice also remain future
+work. Automatic full-page OCR is limited to pages with no selectable text;
+selected-region OCR is available separately. Neither guarantees correct
+recognition. See the [development roadmap](docs/DEVELOPMENT_ROADMAP.md).
 
 ### Outstanding
 

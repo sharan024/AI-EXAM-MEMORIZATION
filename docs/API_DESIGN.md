@@ -17,7 +17,10 @@ schema migrations. The private schema contains `app.user_profiles`, linked to
 `auth.users(id)`, and `app.app_sessions`, whose opaque-session and
 encrypted-refresh-token fields are schema foundations only. Neither table is
 exposed through the Supabase Data API or used by these routes. Authentication
-endpoints, session handling/resolver, refresh-token encryption/key management,
+endpoints and session handling/resolution are not implemented. A standalone
+cryptographic foundation provides AES-256-GCM and separate HMAC-SHA-256
+services with DPAPI-protected local keys, but it is not connected to session
+storage. Refresh-token workflows, managed production key integration,
 document ownership, and RLS are not implemented.
 
 ### `GET /api/health`

@@ -1,6 +1,8 @@
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Mapping
 
 from dotenv import load_dotenv
 
@@ -82,6 +84,91 @@ def _read_confidence_threshold() -> float:
     return value
 
 
+_KEY_VERSION_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+
+
+@dataclass(frozen=True)
+class CryptoSettings:
+    app_environment: str
+    key_provider: str
+    key_store_dir: Path | None
+    active_encryption_key_version: str
+    active_csrf_key_version: str
+    managed_key_provider_uri: str | None
+
+
+def _read_crypto_settings(environ: Mapping[str, str]) -> CryptoSettings:
+    app_environment = environ.get("APP_ENV", "development").strip().lower()
+    if app_environment not in {"development", "test", "production"}:
+        raise ValueError("APP_ENV must be development, test, or production.")
+
+    default_provider = (
+        "managed_kms"
+        if app_environment == "production"
+        else "windows_dpapi_current_user"
+    )
+    key_provider = environ.get("CRYPTO_KEY_PROVIDER", default_provider).strip().lower()
+    if app_environment == "production":
+        if key_provider != "managed_kms":
+            raise ValueError(
+                "Production requires CRYPTO_KEY_PROVIDER=managed_kms."
+            )
+    elif key_provider != "windows_dpapi_current_user":
+        raise ValueError(
+            "Non-production environments require "
+            "CRYPTO_KEY_PROVIDER=windows_dpapi_current_user."
+        )
+
+    encryption_version = environ.get(
+        "SESSION_ENCRYPTION_ACTIVE_KEY_VERSION", "local-v1"
+    ).strip()
+    csrf_version = environ.get("CSRF_SIGNING_ACTIVE_KEY_VERSION", "local-v1").strip()
+    if not _KEY_VERSION_PATTERN.fullmatch(encryption_version):
+        raise ValueError(
+            "SESSION_ENCRYPTION_ACTIVE_KEY_VERSION must contain 1-32 "
+            "letters, digits, underscores, or hyphens."
+        )
+    if not _KEY_VERSION_PATTERN.fullmatch(csrf_version):
+        raise ValueError(
+            "CSRF_SIGNING_ACTIVE_KEY_VERSION must contain 1-32 "
+            "letters, digits, underscores, or hyphens."
+        )
+
+    managed_key_provider_uri = environ.get("CRYPTO_KMS_KEY_URI")
+    if managed_key_provider_uri is not None:
+        managed_key_provider_uri = managed_key_provider_uri.strip() or None
+
+    if app_environment == "production":
+        if not managed_key_provider_uri:
+            raise ValueError(
+                "Production requires CRYPTO_KMS_KEY_URI to identify the "
+                "approved managed key provider."
+            )
+        key_store_dir = None
+    else:
+        configured_store_dir = environ.get("CRYPTO_KEY_STORE_DIR")
+        if configured_store_dir:
+            key_store_dir = Path(configured_store_dir).expanduser().resolve()
+        else:
+            local_app_data = environ.get("LOCALAPPDATA")
+            if not local_app_data:
+                local_app_data = str(Path.home() / "AppData" / "Local")
+            key_store_dir = (
+                Path(local_app_data).expanduser().resolve()
+                / "Studywell"
+                / "keys"
+            )
+
+    return CryptoSettings(
+        app_environment=app_environment,
+        key_provider=key_provider,
+        key_store_dir=key_store_dir,
+        active_encryption_key_version=encryption_version,
+        active_csrf_key_version=csrf_version,
+        managed_key_provider_uri=managed_key_provider_uri,
+    )
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str
@@ -100,6 +187,7 @@ class Settings:
     ocr_min_confidence: float
     page_preview_dpi: int
     max_page_preview_pixels: int
+    crypto: CryptoSettings
 
     @property
     def max_upload_size_bytes(self) -> int:
@@ -133,4 +221,5 @@ settings = Settings(
     ocr_min_confidence=_read_confidence_threshold(),
     page_preview_dpi=_read_positive_int("PAGE_PREVIEW_DPI", 120),
     max_page_preview_pixels=_read_positive_int("MAX_PAGE_PREVIEW_PIXELS", 8_000_000),
+    crypto=_read_crypto_settings(os.environ),
 )

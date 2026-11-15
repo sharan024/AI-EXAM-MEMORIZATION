@@ -191,8 +191,24 @@
   encrypted refresh-token storage. The table is not yet used by the API.
 - Alembic is the sole application-schema migration authority.
 - Not implemented: authentication endpoints/session handling, the session
-  resolver, refresh-token encryption/key management, document ownership, RLS,
-  or production runtime/migration role separation.
+  resolver, integration of cryptographic services with session storage,
+  document ownership, RLS, or production runtime/migration role separation.
+
+### Step C4 cryptographic foundation (implemented)
+
+- Added a Windows DPAPI `CurrentUser` key provider with explicit key
+  provisioning, purpose separation, protected files outside the repository,
+  create-only atomic writes, and no replacement of missing/corrupt keys.
+- Added versioned AES-256-GCM payload encryption with fresh 12-byte nonces,
+  authentication tags, and canonical context-bound AAD.
+- Added separate versioned HMAC-SHA-256 signing and constant-time verification
+  for future CSRF use.
+- Local keys are provisioned explicitly with
+  `python -m app.core.key_setup` from `backend\`; the default protected-key
+  path is `%LOCALAPPDATA%\Studywell\keys`.
+- Production rejects the local provider. Managed KMS integration, use of these
+  primitives in session workflows, authentication endpoints, HTTP CSRF,
+  automatic re-encryption, document ownership, and RLS remain unimplemented.
 
 ## 2. Reader and speech
 
